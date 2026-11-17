@@ -42,6 +42,11 @@ PRs and issues that were included in a particular release.
   `State` and shared by all cables, so `calcMomentArms()` is much cheaper than
   calling `calcMomentArm()` for each coordinate. (PR #907)
 * Fixed `FactorSVD::getRank()` always returning 0. (PR #907)
+* Added `CableSpanStation`, which lets the origin, termination, and via points
+  of a `CableSpan` move relative to their bodies as a function of generalized
+  coordinates. Cable length, lengthening speed, power, moment arms, and applied
+  forces account for the motion of moving stations, including the work they do
+  through their coordinates. (PR #910)
 
 3.9 (November 2026)
 -------------------
