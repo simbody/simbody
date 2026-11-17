@@ -155,9 +155,71 @@ class CableSubsystem;
 class CableSubsystemTestHelper;
 
 //==============================================================================
+/** This class describes a point on a mobilized body that a CableSpan is
+attached to (the origin or termination) or passes through (a via point).
+
+A station is either fixed in the body frame, or it is a "moving" station whose
+location in the body frame is a function of a set of generalized coordinates,
+station_B = f(q). The k-th argument of the function is the coordinate with
+mobilizer q index coordIndices[k] of the mobilized body coordBodies[k]. The
+function must support first derivatives, which are used for the cable
+lengthening speed and for the generalized forces applied by
+CableSpan::applyMobilityForces(). **/
+class SimTK_SIMBODY_EXPORT CableSpanStation final {
+public:
+    /** Create a station that is fixed in the body frame.
+    @param station_B The station in body fixed coordinates. **/
+    CableSpanStation(const Vec3& station_B);
+
+    /** Create a moving station whose location in the body frame is a function
+    of a set of generalized coordinates.
+    @param station_B The station in the body frame as a function of the
+    coordinates.
+    @param coordBodies The mobilized body of each coordinate argument.
+    @param coordIndices The mobilizer q index of each coordinate argument. **/
+    CableSpanStation(
+        std::shared_ptr<const Function_<Vec3>> station_B,
+        const Array_<MobilizedBodyIndex>& coordBodies,
+        const Array_<MobilizerQIndex>& coordIndices);
+
+    /** Whether this station moves relative to its body, i.e., whether it is a
+    function of generalized coordinates. **/
+    bool isMoving() const;
+
+    /** Get the station in body fixed coordinates. Throws if the station is
+    moving. **/
+    const Vec3& getFixedStation() const;
+
+    /** Get the function defining the station in the body frame. Throws if the
+    station is fixed. **/
+    const Function_<Vec3>& getFunction() const;
+
+    /** Get the number of generalized coordinates the station depends on.
+    Returns zero if the station is fixed. **/
+    int getNumCoordinates() const;
+
+    /** Get the mobilized body of each coordinate argument of the function.
+    Returns an empty array if the station is fixed. **/
+    const Array_<MobilizedBodyIndex>& getCoordinateBodies() const;
+
+    /** Get the mobilizer q index of each coordinate argument of the function.
+    Returns an empty array if the station is fixed. **/
+    const Array_<MobilizerQIndex>& getCoordinateIndices() const;
+
+private:
+    // The station in the body frame (fixed station only).
+    Vec3 m_station_B{NaN};
+    // The station as a function of generalized coordinates (moving station
+    // only).
+    std::shared_ptr<const Function_<Vec3>> m_function;
+    Array_<MobilizedBodyIndex> m_coordBodies;
+    Array_<MobilizerQIndex> m_coordIndices;
+};
+
+//==============================================================================
 /** This class represents the path of a frictionless cable from an origin point
-fixed to a body, over geometric obstacles and through via points fixed to other
-bodies, to a final termination point.
+on a body, over geometric obstacles and through via points on other bodies, to a
+final termination point.
 
 The CableSpan's path can be seen as consisting of straight line segments and
 curved line segments: A curved segment over each obstacle, and straight segments
@@ -203,6 +265,14 @@ and therefore the path for each cable segment is solved independently. This
 approach is advantageous since cable segments with different sets of wrap
 obstacles may require a different number of optimization iterations to converge.
 
+The origin, termination, and via points are each specified as a
+CableSpanStation on a mobilized body. A station is usually a point fixed in the
+body frame, and a Vec3 converts implicitly to such a station. A station may
+also move relative to its body as a function of generalized coordinates (see
+CableSpanStation). Because a moving station does work through those
+coordinates, force elements should use applyForces(), which includes the
+resulting mobility forces.
+
 Note that a CableSpan is a geometric object, not a force or constraint element.
 That is, a CableSpan alone will not influence the behavior of a simulation.
 However, forces and constraint elements can be constructed that make use of a
@@ -230,20 +300,18 @@ public:
     to one fixed on another body. You can add obstacles and move the end points
     later.
     @param subsystem The subsystem that this cable is adopted by.
-    @param originBody The mobilized body that the origin point is rigidly
-    attached to.
-    @param originStation The origin point of the cable defined in body fixed
-    coordinates.
+    @param originBody The mobilized body that the origin point is attached to.
+    @param originStation The origin point of the cable on the origin body.
     @param terminationBody The mobilized body that the termination point is
-    rigidly attached to.
-    @param terminationStation The termination point of the cable defined in
-    body fixed coordinates. **/
+    attached to.
+    @param terminationStation The termination point of the cable on the
+    termination body. **/
     CableSpan(
         CableSubsystem& subsystem,
         MobilizedBodyIndex originBody,
-        const Vec3& originStation,
+        const CableSpanStation& originStation,
         MobilizedBodyIndex terminationBody,
-        const Vec3& terminationStation);
+        const CableSpanStation& terminationStation);
 
     /** Add an obstacle to the cable's path that must be wrapped over.
     @param obstacleBody The body that the contact geometry is rigidly attached
@@ -281,12 +349,12 @@ public:
     int getNumObstacles() const;
 
     /** Add a via point that the cable's path must pass through.
-    @param viaPointBody The body that the via point is rigidly attached to.
-    @param station_B The via point's station in body fixed coordinates.
+    @param viaPointBody The body that the via point is attached to.
+    @param station The via point's station on the body.
     @return The index of the added via point in this cable. **/
     CableSpanViaPointIndex addViaPoint(
         MobilizedBodyIndex viaPointBody,
-        const Vec3& station_B);
+        const CableSpanStation& station);
 
     /** Get the number of via points added to the path. **/
     int getNumViaPoints() const;
@@ -315,17 +383,19 @@ public:
     is attached to. **/
     void setTerminationBodyIndex(MobilizedBodyIndex terminationBody);
 
-    /** Get the cable's origin point defined in body fixed coordinates. **/
+    /** Get the cable's origin point defined in body fixed coordinates. Throws
+    if the origin is a moving station. **/
     Vec3 getOriginStation() const;
 
-    /** Set the cable's origin point defined in body fixed coordinates. **/
-    void setOriginStation(const Vec3& originStation);
+    /** Set the cable's origin point on the origin body. **/
+    void setOriginStation(const CableSpanStation& originStation);
 
-    /** Get the cable's termination point defined in body fixed coordinates. **/
+    /** Get the cable's termination point defined in body fixed coordinates.
+    Throws if the termination is a moving station. **/
     Vec3 getTerminationStation() const;
 
-    /** Set the cable's termination point defined in body fixed coordinates. **/
-    void setTerminationStation(const Vec3& terminationStation);
+    /** Set the cable's termination point on the termination body. **/
+    void setTerminationStation(const CableSpanStation& terminationStation);
 
     ///@}
 
@@ -460,17 +530,18 @@ public:
         CableSpanViaPointIndex ix,
         MobilizedBodyIndex body);
 
-    /** Get the station of the via point in body fixed coordinates.
+    /** Get the station of the via point in body fixed coordinates. Throws if
+    the via point is a moving station.
     @param ix The index of the via point in this CableSpan.
     @return The station of the via point in body fixed coordinates. **/
     Vec3 getViaPointStation(CableSpanViaPointIndex ix) const;
 
-    /** Set the station of the via point in body fixed coordinates.
+    /** Set the station of the via point.
     @param ix The index of the via point in this CableSpan.
-    @param station_B The station of the via point in body fixed coordinates. **/
+    @param station The station of the via point on its body. **/
     void setViaPointStation(
         CableSpanViaPointIndex ix,
-        const Vec3& station_B);
+        const CableSpanStation& station);
 
     ///@}
 
@@ -573,11 +644,41 @@ public:
     The body forces are added into the appropriate slots in the supplied Array
     which has one entry per body in the same format as is supplied to the
     calcForce() method of force elements. If the supplied tension is <= 0,
-    signifying a slack cable, this method does nothing. **/
+    signifying a slack cable, this method does nothing.
+
+    @see applyMobilityForces(), applyForces() **/
     void applyBodyForces(
         const State& state,
         Real tension,
         Vector_<SpatialVec>& bodyForcesInG) const;
+
+    /** Given a tension > 0 acting uniformly along this cable, compute the
+    generalized forces produced by moving stations (see CableSpanStation), in
+    addition to the body forces from applyBodyForces(). A
+    moving station s_B(q) does work through the coordinates q it depends on,
+    so the tension contributes the generalized forces
+    tension * (R_GB * ds_B/dq)^T * t, where t is the unit force direction at the
+    station. These are mapped to mobility forces and added into the supplied
+    Vector, which has one entry per mobility in the same format as is supplied
+    to the calcForce() method of force elements. If the supplied tension is <=
+    0, or the cable has no moving stations, this method does nothing.
+
+    @see applyBodyForces(), applyForces() **/
+    void applyMobilityForces(
+        const State& state,
+        Real tension,
+        Vector& mobilityForces) const;
+
+    /** Given a tension > 0 acting uniformly along this cable, compute all
+    body and mobility forces it produces. If the supplied tension is <= 0,
+    signifying a slack cable, this method does nothing.
+
+    @see applyBodyForces(), applyMobilityForces() **/
+    void applyForces(
+        const State& state,
+        Real tension,
+        Vector_<SpatialVec>& bodyForcesInG,
+        Vector& mobilityForces) const;
 
     /** Compute the cable power.
     State must be realized to Stage::Position.

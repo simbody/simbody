@@ -1723,6 +1723,124 @@ private:
 };
 
 //==============================================================================
+//                                Cable Station
+//==============================================================================
+/* The following helpers compute quantities of a CableSpanStation, i.e., the
+fixed or moving stations representing the origin, termination, or via point of a
+cable. A moving station moves relative to its body, so it contributes to the
+cable lengthening speed and does work through its dependendent generalized
+coordinates. */
+
+// The values of the station's dependent generalized coordinates.
+Vector gatherStationCoordinates(
+    const CableSpanStation& station,
+    const SimbodyMatterSubsystem& matter,
+    const State& state)
+{
+    const int nc = station.getNumCoordinates();
+    Vector q(nc);
+    for (int k = 0; k < nc; ++k) {
+        q[k] = matter.getMobilizedBody(station.getCoordinateBodies()[k])
+            .getOneQ(state, station.getCoordinateIndices()[k]);
+    }
+    return q;
+}
+
+// The station in the body frame. Requires Stage::Position for a moving
+// station.
+Vec3 calcStation_B(
+    const CableSpanStation& station,
+    const SimbodyMatterSubsystem& matter,
+    const State& state)
+{
+    if (!station.isMoving()) {
+        return station.getFixedStation();
+    }
+    return station.getFunction().calcValue(
+        gatherStationCoordinates(station, matter, state));
+}
+
+// Partial derivative of the station in the body frame w.r.t. the k-th
+// coordinate the station depends on (zero if the station is fixed).
+Vec3 calcStationPartial_B(
+    const CableSpanStation& station,
+    const SimbodyMatterSubsystem& matter,
+    const State& state,
+    int k)
+{
+    if (!station.isMoving()) {
+        return Vec3(0.);
+    }
+    const Array_<int> derivComponents(1, k);
+    return station.getFunction().calcDerivative(
+        derivComponents,
+        gatherStationCoordinates(station, matter, state));
+}
+
+// Time derivative of the station in the body frame, i.e., the velocity of
+// the station relative to its body (zero if the station is fixed).
+// Requires Stage::Velocity.
+Vec3 calcStationDot_B(
+    const CableSpanStation& station,
+    const SimbodyMatterSubsystem& matter,
+    const State& state)
+{
+    Vec3 stationDot_B(0.);
+    for (int k = 0; k < station.getNumCoordinates(); ++k) {
+        const Real qdot =
+            matter.getMobilizedBody(station.getCoordinateBodies()[k])
+                .getOneQDot(state, station.getCoordinateIndices()[k]);
+        stationDot_B += calcStationPartial_B(station, matter, state, k) * qdot;
+    }
+    return stationDot_B;
+}
+
+// Add the generalized forces produced by a force (in ground) applied at
+// 'station' on the body 'body' to the q-like vector 'forces_q'.
+void addInStationGeneralizedForces(
+    const CableSpanStation& station,
+    const SimbodyMatterSubsystem& matter,
+    const State& state,
+    const MobilizedBody& body,
+    const Vec3& force_G,
+    Vector& forces_q)
+{
+    const Rotation& R_GB = body.getBodyRotation(state);
+    for (int k = 0; k < station.getNumCoordinates(); ++k) {
+        const QIndex qx(
+            matter.getMobilizedBody(station.getCoordinateBodies()[k])
+                .getFirstQIndex(state) +
+            station.getCoordinateIndices()[k]);
+        forces_q[qx] += dot(
+            force_G,
+            R_GB * calcStationPartial_B(station, matter, state, k));
+    }
+}
+
+// The location of 'station' on 'body' in ground.
+Vec3 calcStationLocationInGround(
+    const MobilizedBody& body,
+    const CableSpanStation& station,
+    const State& state)
+{
+    return body.getBodyTransform(state).shiftFrameStationToBase(
+        calcStation_B(station, body.getMatterSubsystem(), state));
+}
+
+// The velocity of 'station' on 'body' in ground, including the motion of a
+// moving station relative to the body.
+Vec3 calcStationVelocityInGround(
+    const MobilizedBody& body,
+    const CableSpanStation& station,
+    const State& state)
+{
+    const SimbodyMatterSubsystem& matter = body.getMatterSubsystem();
+    return body.findStationVelocityInGround(state,
+            calcStation_B(station, matter, state)) +
+        body.getBodyRotation(state) * calcStationDot_B(station, matter, state);
+}
+
+//==============================================================================
 //                                 Via Point
 //==============================================================================
 /* This struct represents a zero-length cable segment associated with a via
@@ -1742,12 +1860,12 @@ public:
         CableSpanIndex cableIndex,
         ViaPointIndex viaPointIndex,
         MobilizedBodyIndex body,
-        const Vec3& station_B) :
+        CableSpanStation station) :
         m_subsystem(subsystem),
         m_cableIndex(cableIndex),
         m_viaPointIndex(viaPointIndex),
         m_body(body),
-        m_station_B(station_B)
+        m_station(std::move(station))
     {}
 
     //--------------------------------------------------------------------------
@@ -1835,14 +1953,14 @@ public:
         return getSubsystem().getImpl().getCableImpl(m_cableIndex);
     }
 
-    const Vec3& getStation_B() const
+    void setStation(CableSpanStation station)
     {
-        return m_station_B;
+        m_station = std::move(station);
     }
 
-    void setStation_B(const Vec3& station_B)
+    const CableSpanStation& getStation() const
     {
-        m_station_B = station_B;
+        return m_station;
     }
 
     //--------------------------------------------------------------------------
@@ -1852,8 +1970,10 @@ public:
     const Vec3& calcStation_G(const State& state) const
     {
         Vec3& station_G = updStation_G(state);
-        station_G = getMobilizedBody().getBodyTransform(
-            state).shiftFrameStationToBase(m_station_B);
+        station_G = calcStationLocationInGround(
+            getMobilizedBody(),
+            m_station,
+            state);
         getSubsystem().markCacheValueRealized(state, m_indexStation_G);
         return station_G;
     }
@@ -1871,8 +1991,8 @@ private:
 
     // MobilizedBody that the via point is attached to.
     MobilizedBodyIndex m_body = MobilizedBodyIndex::Invalid();
-    // The position of the via point in the body frame.
-    Vec3 m_station_B{NaN};
+    // The via point's station on the body (fixed or moving).
+    CableSpanStation m_station{Vec3(NaN)};
 
     // Topology cache.
     CacheEntryIndex m_indexStation_G = CacheEntryIndex::Invalid();
@@ -2012,13 +2132,13 @@ public:
     // registered at any CableSubsystem.
     Impl(
         MobilizedBodyIndex originBody,
-        Vec3 originStation,
+        CableSpanStation originStation,
         MobilizedBodyIndex terminationBody,
-        Vec3 terminationStation) :
+        CableSpanStation terminationStation) :
         m_originBody(originBody),
-        m_originStation(originStation),
+        m_originStation(std::move(originStation)),
         m_terminationBody(terminationBody),
-        m_terminationStation(terminationStation)
+        m_terminationStation(std::move(terminationStation))
     {}
 
     //--------------------------------------------------------------------------
@@ -2196,15 +2316,18 @@ public:
 
     Vec3 calcOriginPointInGround(const State& state) const
     {
-        return getOriginBody().getBodyTransform(state).shiftFrameStationToBase(
-            m_originStation);
+        return calcStationLocationInGround(
+            getOriginBody(),
+            m_originStation,
+            state);
     }
 
     Vec3 calcTerminationPointInGround(const State& state) const
     {
-        return getTerminationBody()
-            .getBodyTransform(state)
-            .shiftFrameStationToBase(m_terminationStation);
+        return calcStationLocationInGround(
+            getTerminationBody(),
+            m_terminationStation,
+            state);
     }
 
     //--------------------------------------------------------------------------
@@ -2286,7 +2409,7 @@ public:
 
     ViaPointIndex addViaPoint(
         MobilizedBodyIndex viaPointBody,
-        const Vec3& station_B)
+        CableSpanStation station)
     {
         invalidateTopology();
 
@@ -2302,7 +2425,7 @@ public:
             getIndex(),
             viaPointIx,
             viaPointBody,
-            station_B));
+            std::move(station)));
 
         // Mark the end of the last CableSegment with this ViaPoint.
         m_cableSegments.back().setFinalViaPointIndex(viaPointIx);
@@ -2338,24 +2461,24 @@ public:
         m_terminationBody = terminationBody;
     }
 
-    const Vec3& getOriginStation() const
+    void setOriginStation(CableSpanStation originStation)
+    {
+        m_originStation = std::move(originStation);
+    }
+
+    const CableSpanStation& getOriginStation() const
     {
         return m_originStation;
     }
 
-    void setOriginStation(const Vec3& originStation)
+    void setTerminationStation(CableSpanStation terminationStation)
     {
-        m_originStation = originStation;
+        m_terminationStation = std::move(terminationStation);
     }
 
-    const Vec3& getTerminationStation() const
+    const CableSpanStation& getTerminationStation() const
     {
         return m_terminationStation;
-    }
-
-    void setTerminationStation(const Vec3& terminationStation)
-    {
-        m_terminationStation = terminationStation;
     }
 
     int getNumObstacles() const
@@ -2377,6 +2500,11 @@ public:
         const State& state,
         Real tension,
         Vector_<SpatialVec>& bodyForcesInG) const;
+
+    void applyMobilityForces(
+        const State& state,
+        Real tension,
+        Vector& mobilityForces) const;
 
     Real calcCablePower(const State& state, Real tension) const;
 
@@ -2683,7 +2811,7 @@ private:
         // origin).
         Vec3 x_GQ = dataPos.originPoint_G;
         Vec3 v_GQ =
-            getOriginBody().findStationVelocityInGround(s, m_originStation);
+            calcStationVelocityInGround(getOriginBody(), m_originStation, s);
 
         // Compute the lengthening speed contributed by each cable segment.
         for (CableSegmentIndex ix(0); ix < getNumCableSegments(); ++ix) {
@@ -2720,7 +2848,8 @@ private:
 
                 // Ending point and velocity of straight line segment.
                 const Vec3& x_GP = viaPoint.getStation_G(s);
-                const Vec3 v_GP = CalcPointVelocityInGround(mobod, x_GP);
+                const Vec3 v_GP = calcStationVelocityInGround(mobod,
+                    viaPoint.getStation(), s);
 
                 // Compute the lengthening.
                 lengthDot += dot(UnitVec3(x_GP - x_GQ), v_GP - v_GQ);
@@ -2733,9 +2862,8 @@ private:
 
         // Ending point and velocity of straight line segment (the cable
         // termination).
-        const Vec3 v_GP = getTerminationBody().findStationVelocityInGround(
-            s,
-            m_terminationStation);
+        const Vec3 v_GP = calcStationVelocityInGround(getTerminationBody(),
+            m_terminationStation, s);
         Vec3 x_GP = dataPos.terminationPoint_G;
 
         // Compute lengthening.
@@ -2757,11 +2885,11 @@ private:
 
     // Path origin attachment point (a body and a station on the body).
     MobilizedBodyIndex m_originBody = MobilizedBodyIndex::Invalid();
-    Vec3 m_originStation{NaN};
+    CableSpanStation m_originStation{Vec3(NaN)};
 
     // Path termination attachment point (a body and a station on the body).
     MobilizedBodyIndex m_terminationBody = MobilizedBodyIndex::Invalid();
-    Vec3 m_terminationStation{NaN};
+    CableSpanStation m_terminationStation{Vec3(NaN)};
 
     // Path CurveSegments over the obstacles.
     Array_<CurveSegment, ObstacleIndex> m_curveSegments;
@@ -2887,10 +3015,7 @@ Vec3 CurveSegment::findPrevPathPoint_G(const State& state) const
 
     // There is no via point at the start of this cable segment: the previous
     // point is the path's origin point.
-    return getCable()
-        .getOriginBody()
-        .getBodyTransform(state)
-        .shiftFrameStationToBase(cable.getOriginStation());
+    return cable.calcOriginPointInGround(state);
 }
 
 Vec3 CurveSegment::findNextPathPoint_G(const State& state) const
@@ -2922,9 +3047,7 @@ Vec3 CurveSegment::findNextPathPoint_G(const State& state) const
 
     // There is no via point at the end of this cable segment: the next point
     // is the path's termination point.
-    return cable.getTerminationBody()
-        .getBodyTransform(state)
-        .shiftFrameStationToBase(cable.getTerminationStation());
+    return cable.calcTerminationPointInGround(state);
 }
 
 //==============================================================================
@@ -3072,6 +3195,53 @@ void CableSpan::Impl::applyBodyForces(
     }
 }
 
+void CableSpan::Impl::applyMobilityForces(
+    const State& s,
+    Real tension,
+    Vector& mobilityForces) const
+{
+    realizePosition(s);
+
+    if (tension < 0.) {
+        return;
+    }
+
+    // The tension force applied at a moving station s_B(q) does work through
+    // the coordinates q in addition to the body force applied by
+    // applyBodyForces(): f_q = tension * (R_GB * ds_B/dq)^T * t, where t is the
+    // unit force direction at the station. Accumulate in q-space and map to
+    // mobility (u-space) forces with N^T.
+    const SimbodyMatterSubsystem& matter = getOriginBody().getMatterSubsystem();
+    const CableSpanData::Position& dataPos = getDataPos(s);
+    Vector forces_q(matter.getNQ(s), 0.);
+    bool hasMovingStation = false;
+    auto addStationForces = [&](const MobilizedBody& body,
+                                const CableSpanStation& station,
+                                const Vec3& unitForce_G) {
+        if (station.isMoving()) {
+            addInStationGeneralizedForces(station, matter, s, body,
+                tension * unitForce_G, forces_q);
+            hasMovingStation = true;
+        }
+    };
+    addStationForces(getOriginBody(), m_originStation,
+        Vec3(dataPos.originTangent_G));
+    for (const ViaPoint& viaPoint : m_viaPoints) {
+        addStationForces(viaPoint.getMobilizedBody(), viaPoint.getStation(),
+            dataPos.viaPointOutTangents_G[viaPoint.getIndex()] -
+                dataPos.viaPointInTangents_G[viaPoint.getIndex()]);
+    }
+    addStationForces(getTerminationBody(), m_terminationStation,
+        -Vec3(dataPos.terminationTangent_G));
+
+    if (!hasMovingStation) {
+        return;
+    }
+    Vector forces_u;
+    matter.multiplyByN(s, true, forces_q, forces_u);
+    mobilityForces += forces_u;
+}
+
 void CableSpan::Impl::calcMomentArmsIgnoringConstraints(
     const State& s,
     Vector& momentArms) const
@@ -3084,9 +3254,11 @@ void CableSpan::Impl::calcMomentArmsIgnoringConstraints(
         SpatialVec(Vec3(0.), Vec3(0.)));
     applyBodyForces(s, 1., bodyForcesInG);
 
-    // The equivalent mobility forces f = ~J * F.
+    // The equivalent mobility forces f = ~J * F, including the mobility
+    // forces produced by moving stations.
     Vector mobilityForces;
     matter.multiplyBySystemJacobianTranspose(s, bodyForcesInG, mobilityForces);
+    applyMobilityForces(s, 1., mobilityForces);
 
     // The moment arms rᵢ = ~f * Cᵢ / s with Cᵢ = N⁻¹ * qdot, where
     // qdotᵢ = 1 and all other qdot are zero, so r = ~N⁻¹ * f for s = 1.
@@ -3133,6 +3305,29 @@ Real CableSpan::Impl::calcCablePower(const State& state, Real tension) const
         SpatialVec v = getTerminationBody().getBodyVelocity(state);
         unitPower += ~unitForce_G * v;
     }
+
+    // Moving stations also do work through their motion relative to their
+    // bodies.
+    const SimbodyMatterSubsystem& matter = getOriginBody().getMatterSubsystem();
+    const CableSpanData::Position& dataPos = getDataPos(state);
+    auto addStationPower = [&](const MobilizedBody& body,
+                               const CableSpanStation& station,
+                               const Vec3& unitForce_G) {
+        if (station.isMoving()) {
+            unitPower += dot(unitForce_G,
+                body.getBodyRotation(state) *
+                    calcStationDot_B(station, matter, state));
+        }
+    };
+    addStationPower(getOriginBody(), m_originStation,
+        Vec3(dataPos.originTangent_G));
+    for (const ViaPoint& viaPoint : m_viaPoints) {
+        addStationPower(viaPoint.getMobilizedBody(), viaPoint.getStation(),
+            dataPos.viaPointOutTangents_G[viaPoint.getIndex()] -
+                dataPos.viaPointInTangents_G[viaPoint.getIndex()]);
+    }
+    addStationPower(getTerminationBody(), m_terminationStation,
+        -Vec3(dataPos.terminationTangent_G));
 
     return unitPower * tension;
 }
@@ -4919,6 +5114,85 @@ CableSubsystem::Impl& CableSubsystem::updImpl()
 }
 
 //==============================================================================
+//                             CableSpanStation
+//==============================================================================
+
+CableSpanStation::CableSpanStation(const Vec3& station_B) :
+    m_station_B(station_B)
+{}
+
+CableSpanStation::CableSpanStation(
+    std::shared_ptr<const Function_<Vec3>> station_B,
+    const Array_<MobilizedBodyIndex>& coordBodies,
+    const Array_<MobilizerQIndex>& coordIndices) :
+    m_function(std::move(station_B)),
+    m_coordBodies(coordBodies),
+    m_coordIndices(coordIndices)
+{
+    SimTK_ERRCHK_ALWAYS(
+        m_function != nullptr,
+        "CableSpanStation::CableSpanStation()",
+        "Expected a station function, but got a null pointer.");
+    SimTK_ERRCHK2_ALWAYS(
+        m_coordBodies.size() == m_coordIndices.size(),
+        "CableSpanStation::CableSpanStation()",
+        "Expected the same number of coordinate bodies (=%i) and "
+        "coordinate indices (=%i).",
+        (int)m_coordBodies.size(),
+        (int)m_coordIndices.size());
+    SimTK_ERRCHK2_ALWAYS(
+        m_function->getArgumentSize() == (int)m_coordBodies.size(),
+        "CableSpanStation::CableSpanStation()",
+        "Expected the station function to have one argument per "
+        "coordinate (=%i), but it has %i arguments.",
+        (int)m_coordBodies.size(),
+        m_function->getArgumentSize());
+    SimTK_ERRCHK_ALWAYS(
+        m_function->getMaxDerivativeOrder() >= 1,
+        "CableSpanStation::CableSpanStation()",
+        "Expected the station function to support first derivatives.");
+}
+
+bool CableSpanStation::isMoving() const
+{
+    return m_function != nullptr;
+}
+
+const Vec3& CableSpanStation::getFixedStation() const
+{
+    SimTK_ERRCHK_ALWAYS(
+        !isMoving(),
+        "CableSpanStation::getFixedStation()",
+        "The station is moving: it is a function of generalized coordinates "
+        "and has no fixed location in the body frame.");
+    return m_station_B;
+}
+
+const Function_<Vec3>& CableSpanStation::getFunction() const
+{
+    SimTK_ERRCHK_ALWAYS(
+        isMoving(),
+        "CableSpanStation::getFunction()",
+        "The station is fixed and has no station function.");
+    return *m_function;
+}
+
+int CableSpanStation::getNumCoordinates() const
+{
+    return (int)m_coordBodies.size();
+}
+
+const Array_<MobilizedBodyIndex>& CableSpanStation::getCoordinateBodies() const
+{
+    return m_coordBodies;
+}
+
+const Array_<MobilizerQIndex>& CableSpanStation::getCoordinateIndices() const
+{
+    return m_coordIndices;
+}
+
+//==============================================================================
 //                                CableSpan
 //==============================================================================
 
@@ -4928,9 +5202,9 @@ CableSpan::CableSpan() : m_impl(new Impl())
 CableSpan::CableSpan(
     CableSubsystem& subsystem,
     MobilizedBodyIndex originBody,
-    const Vec3& originStation,
+    const CableSpanStation& originStation,
     MobilizedBodyIndex terminationBody,
-    const Vec3& terminationStation) :
+    const CableSpanStation& terminationStation) :
     m_impl(new Impl(
         originBody,
         originStation,
@@ -4964,20 +5238,21 @@ void CableSpan::setTerminationBodyIndex(MobilizedBodyIndex terminationBody)
 
 Vec3 CableSpan::getOriginStation() const
 {
-    return m_impl->getOriginStation();
+    return m_impl->getOriginStation().getFixedStation();
 }
 
-void CableSpan::setOriginStation(const Vec3& originStation)
+void CableSpan::setOriginStation(const CableSpanStation& originStation)
 {
     m_impl->setOriginStation(originStation);
 }
 
 Vec3 CableSpan::getTerminationStation() const
 {
-    return m_impl->getTerminationStation();
+    return m_impl->getTerminationStation().getFixedStation();
 }
 
-void CableSpan::setTerminationStation(const Vec3& terminationStation)
+void CableSpan::setTerminationStation(
+    const CableSpanStation& terminationStation)
 {
     m_impl->setTerminationStation(terminationStation);
 }
@@ -5044,7 +5319,7 @@ int CableSpan::getNumObstacles() const
 
 ViaPointIndex CableSpan::addViaPoint(
     MobilizedBodyIndex viaPointBody,
-    const Vec3& station_B)
+    const CableSpanStation& station_B)
 {
     return updImpl().addViaPoint(viaPointBody, station_B);
 }
@@ -5124,14 +5399,14 @@ void CableSpan::setViaPointMobilizedBodyIndex(
 
 Vec3 CableSpan::getViaPointStation(ViaPointIndex ix) const
 {
-    return getImpl().getViaPoint(ix).getStation_B();
+    return getImpl().getViaPoint(ix).getStation().getFixedStation();
 }
 
 void CableSpan::setViaPointStation(
     ViaPointIndex ix,
-    const Vec3& station_B)
+    const CableSpanStation& station_B)
 {
-    updImpl().updViaPoint(ix).setStation_B(station_B);
+    updImpl().updViaPoint(ix).setStation(station_B);
 }
 
 bool CableSpan::isInContactWithObstacle(const State& state, ObstacleIndex ix)
@@ -5227,6 +5502,24 @@ void CableSpan::applyBodyForces(
     Vector_<SpatialVec>& bodyForcesInG) const
 {
     return getImpl().applyBodyForces(s, tension, bodyForcesInG);
+}
+
+void CableSpan::applyMobilityForces(
+    const State& s,
+    Real tension,
+    Vector& mobilityForces) const
+{
+    getImpl().applyMobilityForces(s, tension, mobilityForces);
+}
+
+void CableSpan::applyForces(
+    const State& s,
+    Real tension,
+    Vector_<SpatialVec>& bodyForcesInG,
+    Vector& mobilityForces) const
+{
+    getImpl().applyBodyForces(s, tension, bodyForcesInG);
+    getImpl().applyMobilityForces(s, tension, mobilityForces);
 }
 
 void CableSpan::calcDecorativePathPoints(
