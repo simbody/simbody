@@ -531,8 +531,8 @@ projectDownhillToNearestPoint(const Vec3& Q) const {
         if (rmsError > ftol) {
             xchg = dxrms*lam; // roughly, how much we changed x
             if (xchg < xtol) { // check step size
-                std::cout << "PROJECT: STALLED on step size, xchg=" << xchg 
-                          << " frms=" << rmsError << std::endl;
+                //std::cout << "PROJECT: STALLED on step size, xchg=" << xchg 
+                //          << " frms=" << rmsError << std::endl;
                 break;
             }
         }
@@ -540,7 +540,7 @@ projectDownhillToNearestPoint(const Vec3& Q) const {
         cnt++;
         if (cnt > maxNewtonIterations) {
 //            SimTK_ASSERT_ALWAYS(false,"Newton solve did not converge, max iterations taken");
-            std::cout << "PROJECT: MAX iterations taken" << std::endl;
+            //std::cout << "PROJECT: MAX iterations taken" << std::endl;
             break; // Return whatever we got.
         }
 
