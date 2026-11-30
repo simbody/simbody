@@ -1997,6 +1997,189 @@ void testInitialLiftoff() {
     }
 }
 
+/** CableSpan zero-length geodesic tangent test.
+
+Given an initial path that bends back sharply at the contact point, test that
+the initial zero-length geodesic does not produce a fold.
+
+         O   C
+         o-->*            O: origin, just above the sphere
+           .-'-.          C: contact point hint
+          /     \         T: termination, far below and to the left
+         |   +   |
+          \     /
+           '-.-'
+    T o
+**/
+void testZeroLengthGeodesicTangent() {
+    const Vec3 origin(-0.2, 1.01, 0.);
+    const Real angle = -150. / 180. * Pi;
+    const Vec3 termination(4. * std::cos(angle), 4. * std::sin(angle), 0.1);
+
+    MultibodySystem system;
+    SimbodyMatterSubsystem matter(system);
+    CableSubsystem cables(system);
+    CableSpan cable(cables, matter.Ground(), origin, matter.Ground(),
+        termination);
+    cable.addObstacle(matter.Ground(), Transform(),
+        std::make_shared<ContactGeometry::Sphere>(1.), Vec3(0., 1., 0.));
+    // Freeze the solve to verify the initial path.
+    cable.setSolverMaxIterations(0);
+    system.realizeTopology();
+    State s = system.getDefaultState();
+    system.realize(s, Stage::Position);
+
+    SimTK_TEST(cable.isInContactWithObstacle(s, CableSpanObstacleIndex(0)));
+    const Transform P = cable.calcCurveSegmentInitialFrenetFrame(
+        s, CableSpanObstacleIndex(0));
+    const Transform Q = cable.calcCurveSegmentFinalFrenetFrame(
+        s, CableSpanObstacleIndex(0));
+
+    // Test that dot(e_P, t_P) > 0 and dot(e_Q, t_Q) > 0, i.e., the path is not
+    // folded at either end of the geodesic.
+    SimTK_TEST(dot(UnitVec3(P.p() - origin), P.x()) > 0.);
+    SimTK_TEST(dot(UnitVec3(termination - Q.p()), Q.x()) > 0.);
+}
+
+/** CableSpan contact along the surface normal test.
+
+Given a straight line between the attachment points that passes through the
+obstacle along the surface normal, test that the initial tangent lies in the
+tangent plane, so the path is not reported as smooth.
+
+         o O              O: origin
+         |
+       .-|-.
+      /  |  \             The straight line O-T passes through the center;
+     |   +   |            the cable must wrap around the side instead.
+      \  |  /
+       '-*-'              C: contact point hint, on the straight line
+         |
+         o T              T: termination
+**/
+void testContactAlongSurfaceNormal() {
+    const Vec3 origin(0., 3., 0.);
+    const Vec3 termination(0., -2.5, 0.);
+    const Real expectedLength = std::sqrt(8.) + std::sqrt(5.25) + Pi
+        - std::acos(1. / 3.) - std::acos(1. / 2.5);
+    const std::vector<std::shared_ptr<ContactGeometry>> obstacles = {
+        std::make_shared<ContactGeometry::Ellipsoid>(Vec3(1., 1., 2.)),
+        std::make_shared<ContactGeometry::Cylinder>(1.)};
+    const std::vector<CableSpanAlgorithm> algorithms =
+        {CableSpanAlgorithm::Scholz2015, CableSpanAlgorithm::MinimumLength,
+         CableSpanAlgorithm::AlignmentCost};
+
+    for (const std::shared_ptr<ContactGeometry>& obstacle : obstacles) {
+    for (CableSpanAlgorithm algorithm : algorithms) {
+        MultibodySystem system;
+        SimbodyMatterSubsystem matter(system);
+        CableSubsystem cables(system);
+        CableSpan cable(cables, matter.Ground(), origin, matter.Ground(),
+            termination);
+        cable.addObstacle(matter.Ground(), Transform(), obstacle,
+            Vec3(0., -1., 0.));
+        cable.setAlgorithm(algorithm);
+        cable.setCurveSegmentAccuracy(1e-10);
+        cable.setSmoothnessTolerance(1e-8);
+        system.realizeTopology();
+        State s = system.getDefaultState();
+        system.realize(s, Stage::Position);
+
+        // The straight line through the obstacle is never a smooth path.
+        SimTK_TEST(cable.isInContactWithObstacle(s, CableSpanObstacleIndex(0)));
+        if (cable.getSmoothness(s) <= cable.getSmoothnessTolerance()) {
+            SimTK_TEST_EQ_TOL(cable.calcLength(s), expectedLength, 1e-8);
+        }
+        if (algorithm == CableSpanAlgorithm::AlignmentCost) {
+            SimTK_TEST(cable.getSmoothness(s) <= cable.getSmoothnessTolerance());
+        }
+    }}
+}
+
+
+/** CableSpan large warm-started jump test.
+
+Given a hooked cable whose termination point jumps far around the obstacle,
+test that all algorithms recover from the folded warm start and converge to
+the same path.
+
+     O o     o T0         O: origin; T0: initial termination
+       |     |
+      .-'''''-.           The hooked path wraps under the obstacle.
+     /         \          T0 then jumps to T, far around the obstacle,
+    |     +     |         which folds the warm-started path.
+     \         /
+      '-.___.-'
+                  o T
+**/
+void testWarmStartedJump() {
+    struct JumpCase {
+        std::shared_ptr<ContactGeometry> geometry;
+        Vec3 hint;
+        Real angle; // Termination angle about the z axis, in degrees.
+        Real z;     // Termination height.
+        bool expectContact;
+    };
+    const Vec3 hint(0., -1.5, 0.);
+    const Vec3 torusHint(0., -2., 0.);
+    const std::vector<JumpCase> cases = {
+        {std::make_shared<ContactGeometry::Cylinder>(1.), hint, 270., 0., true},
+        {std::make_shared<ContactGeometry::Sphere>(1.), hint, 210., 0.4, false},
+        {std::make_shared<ContactGeometry::Ellipsoid>(Vec3(1., 1., 2.)), hint,
+            315., 0.4, true},
+        {std::make_shared<ContactGeometry::Torus>(1.5, 0.5), torusHint,
+            285., 0., true},
+        {std::make_shared<ContactGeometry::Torus>(1.5, 0.5), torusHint,
+            330., 0.4, true}};
+    const std::vector<CableSpanAlgorithm> algorithms =
+        {CableSpanAlgorithm::Scholz2015, CableSpanAlgorithm::MinimumLength,
+         CableSpanAlgorithm::AlignmentCost};
+
+    const Vec3 origin(-0.5, 2., 0.);
+    for (const JumpCase& c : cases) {
+        const Real angle = c.angle / 180. * Pi;
+        const Vec3 termination(
+            2.5 * std::cos(angle), 2.5 * std::sin(angle), c.z);
+        Real referenceLength = NaN;
+        for (CableSpanAlgorithm algorithm : algorithms) {
+            MultibodySystem system;
+            SimbodyMatterSubsystem matter(system);
+            CableSubsystem cables(system);
+            const Body::Rigid body(MassProperties(1., Vec3(0.), Inertia(1.)));
+            MobilizedBody::Translation terminationBody(matter.Ground(), body);
+            terminationBody.setDefaultTranslation(Vec3(0.5, 2., 0.));
+            CableSpan cable(cables, matter.Ground(), origin, terminationBody,
+                Vec3(0.));
+            cable.addObstacle(matter.Ground(), Transform(), c.geometry, c.hint);
+            cable.setCurveSegmentAccuracy(1e-10);
+            cable.setSmoothnessTolerance(1e-8);
+            cable.setSolverMaxIterations(100);
+            cable.setUseWarmStart(true);
+            // Solve the hooked path with MinimumLength, which converges.
+            cable.setAlgorithm(CableSpanAlgorithm::MinimumLength);
+            system.realizeTopology();
+            State s = system.getDefaultState();
+            system.realize(s, Stage::Position);
+            SimTK_TEST(cable.getSmoothness(s) <= cable.getSmoothnessTolerance());
+
+            // Jump the termination point.
+            cable.setAlgorithm(algorithm);
+            terminationBody.setTranslation(s, termination);
+            system.realize(s, Stage::Position);
+            SimTK_TEST(cable.getSmoothness(s) <= cable.getSmoothnessTolerance());
+            SimTK_TEST(cable.isInContactWithObstacle(s,
+                CableSpanObstacleIndex(0)) == c.expectContact);
+            if (!c.expectContact) {
+                SimTK_TEST_EQ_TOL(cable.calcLength(s),
+                    (termination - origin).norm(), 1e-10);
+            }
+            if (isNaN(referenceLength)) {
+                referenceLength = cable.calcLength(s);
+            }
+            SimTK_TEST_EQ_TOL(cable.calcLength(s), referenceLength, 1e-8);
+        }
+    }
+}
 
 int main()
 {
@@ -2014,6 +2197,9 @@ int main()
     testAlignmentCostCoupledObstacles();
     testCylinderFold();
     testInitialLiftoff();
+    testZeroLengthGeodesicTangent();
+    testContactAlongSurfaceNormal();
+    testWarmStartedJump();
     testSimpleCable(CableSpanAlgorithm::AlignmentCost);
     testViaPoints(CableSpanAlgorithm::AlignmentCost);
     testTouchdownAndLiftoff(CableSpanAlgorithm::AlignmentCost);
