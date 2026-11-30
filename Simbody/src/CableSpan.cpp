@@ -1343,6 +1343,14 @@ public:
         const Vec3 tangent_S = calcZeroLengthGeodesicTangent_S(
             contactPoint_S, findPrevPathPoint_S(state),
             findNextPathPoint_S(state), alignment);
+        // If the initial alignment is poor, use touchdown detection to decide
+        // the contact point.
+        if (alignment < c_MinimumInitialAlignment) {
+            liftCurveFromSurface(contactPoint_S, updDataInst(state));
+            markDataInstRealized(state);
+            invalidatePosEntry(state);
+            return;
+        }
         shootNewGeodesic(
             contactPoint_S,
             tangent_S,
@@ -3870,9 +3878,13 @@ void CableSpan::Impl::calcSolverStep(
 
         // Solve min ||residual + J*q||^2 + ||D*q||^2 using an augmented
         // least-squares system. Column scaling respects the different units of
-        // the natural geodesic corrections. Reduce damping near alignment to
-        // retain fast local convergence, with a floor for zero or nearly zero
-        // Jacobian columns.
+        // the natural geodesic corrections. The step size limit below, not the
+        // damping, keeps large steps in check. The damping is a conditioning
+        // safeguard: it blends correlated columns, which helps the solver
+        // escape nearly folded paths. It is proportional to the alignment
+        // error, so that the damping term vanishes as ||residual||^2 and
+        // retains quadratic local convergence, with a floor for zero or nearly
+        // zero Jacobian columns.
         const Real length =
             calcCableSegmentLength(s, cableSegment, data.lineSegments);
         for (int i = 0; i < data.numObstaclesInContact; ++i) {

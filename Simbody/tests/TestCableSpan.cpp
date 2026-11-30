@@ -1739,7 +1739,7 @@ including from exactly antiparallel tangents. */
 void testAntiparallelWarmStart() {
     const Real tolerance = 1e-8;
     const int maxIterations = 200;
-    const int recoveryIterations = 20;
+    const int recoveryIterations = 3;
     for (int numObstacles : {1, 2}) {
     for (Real perturbation : {0., -1e-8, 1e-8, -1e-5, 1e-5, -1e-2, 1e-2}) {
         MultibodySystem system;
@@ -1823,7 +1823,7 @@ void testAntiparallelWarmStart() {
         // a sphere has zero alignment error, but the wrong length.
         const Vec3 delta = termination - origin;
         for (const Vec3& center : centers) {
-            const Real fraction = std::max(0., std::min(1.,
+            const Real fraction = std::max(Real(0), std::min(Real(1),
                 dot(center - origin, delta) / delta.normSqr()));
             SimTK_ASSERT_ALWAYS(
                 (origin + fraction * delta - center).norm() > 1.,

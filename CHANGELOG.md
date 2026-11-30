@@ -10,7 +10,7 @@ PRs and issues that were included in a particular release.
 ---------------------
 * Added `CableSpanAlgorithm::AlignmentCost`, a path solver algorithm which
   directly penalizes misalignment between straight segments and oriented geodesic
-  tangents, including reversed tangents.
+  tangents, including reversed tangents. (PR #898)
 
 3.9 (November 2026)
 -------------------
