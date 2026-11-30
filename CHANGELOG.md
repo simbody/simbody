@@ -27,6 +27,12 @@ PRs and issues that were included in a particular release.
   and cantilever beam lengths for its initial fits. Using the default geometry
   could produce a poor fit after these values were changed in the `State`.
   (PR #908)
+* Improved how `CableSpan` geodesics are reinitialized at the start of each
+  solve, so that all algorithms recover from "folded" paths, where straight-line
+  segments point opposite to the geodesic tangents or to each other. (PR #905)
+* Fixed a `CableSpan` whose straight line passes through an obstacle along the
+  surface normal at the contact point hint being reported as a converged,
+  perfectly smooth path. (PR #905)
 
 3.9 (November 2026)
 -------------------

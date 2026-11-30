@@ -1250,10 +1250,25 @@ public:
         bestAlignment = std::min(inPlaneLengthP, inPlaneLengthQ)
                         * bisector_S.norm() / 2.;
 
+        if (bisector_S.norm() > SignificantReal) {
+            return bisector_S;
+        }
+
         // If the bisector vanishes, fall back to the chord between the
-        // neighboring path points.
-        return bisector_S.norm() > SignificantReal ? bisector_S
-                                                   : nextPoint_S - prevPoint_S;
+        // neighboring path points, projected into the tangent plane.
+        const Vec3 inPlaneChord =
+            calcInPlaneComponent(nextPoint_S - prevPoint_S);
+        if (inPlaneChord.norm() > SignificantReal) {
+            return inPlaneChord;
+        }
+
+        // If the chord is along the normal, wrap in the direction of maximum
+        // curvature, which locally gives the shortest detour around the surface.
+        Vec2 curvature;
+        Rotation R_SP;
+        getContactGeometry().calcSurfacePrincipalCurvatures(
+            contactPoint_S, curvature, R_SP);
+        return Vec3(R_SP.x());
     }
 
     // Detect if the nearest point on the straight line between the neighboring
@@ -2623,8 +2638,7 @@ private:
 
     /* Reseeds every curve segment whose tangent is reversed with respect to
     the straight line segments, using the alignment errors computed by
-    calcSolverStep. Only applies to CableSpanAlgorithm::AlignmentCost. Returns
-    true if any curve segment was reseeded. */
+    calcSolverStep. Returns true if any curve segment was reseeded. */
     bool reseedFoldedCurves(
         const State& s,
         const CableSegment& cableSegment,
@@ -3920,13 +3934,6 @@ bool CableSpan::Impl::reseedFoldedCurves(
     const CableSegment& cableSegment,
     const MatrixWorkspace& data) const
 {
-    // An exactly reversed tangent is a stationary point of the AlignmentCost
-    // objective, and a nearly reversed one can converge to a smooth path that
-    // loops around the obstacle.
-    if (getParameters().algorithm != CableSpanAlgorithm::AlignmentCost) {
-        return false;
-    }
-
     bool reseeded = false;
     int activeCurveIx = 0;
     for (ObstacleIndex ix : cableSegment.getObstacleIndexes()) {
