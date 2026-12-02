@@ -133,7 +133,7 @@ enum class CableSpanAlgorithm
     necessarily a minimum, so this algorithm does not guarantee a minimum
     length solution. It also does not drive lift-off: the solver follows the
     smooth wrapping solution and may fail to converge when that solution
-    ceases to exist (e.g. as a geodesic's length goes to zero).
+    ceases to exist (e.g., as a geodesic's length goes to zero).
 
     A regularized Gauss-Newton step uses the analytic derivatives of the three
     residual components in the moving Frenet frame. Column-scaled damping,
