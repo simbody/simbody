@@ -222,7 +222,7 @@ virtual void calcX_FM(const SBStateDigest& sbs,
 
 // This is a pure operator form of calcX_FM(). The StateDigest must have been
 // realized to model stage. The result depends on the passed-in q and on
-// model-stage data. For some mobilizers, it may also depends on Instance-stage
+// model-stage data. For some mobilizers, it may also depend on Instance-stage
 // geometric parameters (e.g., Ellipsoid radii).
 void calcAcrossJointTransform(
     const SBStateDigest& sbs,
