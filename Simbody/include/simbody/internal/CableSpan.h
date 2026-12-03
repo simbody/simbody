@@ -117,6 +117,37 @@ enum class CableSpanAlgorithm
     For a comparison between Algorithm::Scholz2015 and this
     Algorithm::MinimumLength see https://github.com/simbody/simbody/pull/814. **/
     MinimumLength,
+    /** A least-squares algorithm that directly aligns the straight segments
+    with the oriented geodesic tangents. At each contact point it minimizes the
+    squared direction mismatch:
+    <pre>
+    f = sum ||e - t||^2 / 2
+      = sum ((dot(e,t) - 1)^2 + dot(e,n)^2 + dot(e,b)^2) / 2.
+    </pre>
+    Here e is the straight segment's unit direction and (t,n,b) is the
+    geodesic's Frenet frame, oriented from cable origin to termination.
+    This cost directly penalizes antiparallel tangents which can occur when
+    minimizing normal and binormal errors alone. Because e and t are unit
+    vectors, f = sum (1 - dot(e,t)), which vanishes for any tangent-continuous
+    path. Such a path is a stationary point of the cable length but not
+    necessarily a minimum, so this algorithm does not guarantee a minimum
+    length solution. It also does not drive lift-off: the solver follows the
+    smooth wrapping solution and may fail to converge when that solution
+    ceases to exist (e.g., as a geodesic's length goes to zero).
+
+    A regularized Gauss-Newton step uses the analytic derivatives of the three
+    residual components in the moving Frenet frame. Column-scaled damping,
+    including the curve-length correction, decreases with the alignment error
+    at each obstacle's contact points down to a small floor. Convergence is
+    measured using the maximum misalignment angle in radians.
+
+    Exactly reversed tangents (e = -t) are a stationary point of this cost. If
+    a geodesic's tangent is reversed (dot(e,t) < 0) at either contact point
+    when a solve begins the geodesic is first reinitialized with zero length,
+    or lifted off the surface if the adjacent straight line segments double
+    back on each other.
+    **/
+    AlignmentCost,
 };
 
 class MultibodySystem;
