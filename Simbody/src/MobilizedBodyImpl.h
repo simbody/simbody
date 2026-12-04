@@ -1112,13 +1112,20 @@ public:
                 getMySubsystemIndex(), lengthIx).updValue<Real>() = length;
     }
 
+    // Beam deflection per unit length per unit deflection angle, from the
+    // Euler-Bernoulli solution for an endpoint-loaded cantilever beam.
+    static constexpr Real DeflectionFactor = Real(2) / 3;
+    // Beam axial displacement per unit length per unit deflection angle
+    // squared.
+    static constexpr Real DisplacementFactor = Real(4) / 15;
+
     // The cross-mobilizer translation defined by the mobilizer specification
     // is p_F0M0 = length*v, where v is a function of the generalized
     // coordinates alone.
     static Vec3 calcTranslationPerUnitLength(const Vec3& q) {
-        return Vec3((2.0 / 3.0) * q[1],
-                    -(2.0 / 3.0) * q[0],
-                    1 - (4.0 / 15.0) * (q[0]*q[0] + q[1]*q[1]));
+        return Vec3(DeflectionFactor * q[1],
+                    -DeflectionFactor * q[0],
+                    1 - DisplacementFactor * (q[0]*q[0] + q[1]*q[1]));
     }
 
     void realizeTopologyVirtual(State& s) const override {

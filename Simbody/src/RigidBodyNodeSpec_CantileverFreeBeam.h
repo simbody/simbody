@@ -92,14 +92,14 @@ const Real& getLength(const SBStateDigest& sbs) const {
 // in the Fx and Fy directions. This coefficient may also be used to
 // calculate the beam deflection speed.
 static Real getDeflectionCoefficient(Real length) {
-    return (2.0 / 3.0) * length;
+    return MobilizedBody::CantileverFreeBeamImpl::DeflectionFactor * length;
 }
 
 // Multiplying this term by the beam deflection angle squared gives the beam
 // displacement, which can be subtracted from the beam length to give the
 // Fz-position of the beam's endpoint.
 static Real getDisplacementCoefficient(Real length) {
-    return (4.0 / 15.0) * length;
+    return MobilizedBody::CantileverFreeBeamImpl::DisplacementFactor * length;
 }
 
     // Implementations of virtual methods.
