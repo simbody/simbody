@@ -451,6 +451,13 @@ int SimbodyMatterSubsystemRep::realizeSubsystemTopologyImpl(State& s) const {
         allocateCacheEntry(s, Stage::Dynamics, 
                            new Value<SBDynamicsCache>());
 
+    // The projector onto the qdot allowed by the homogeneous velocity-level
+    // constraints is never needed internally, so we won't compute it unless
+    // explicitly requested. The constraints may depend on u, so this depends
+    // on Velocity stage.
+    tc.qdotProjectorCacheIndex =
+        allocateLazyCacheEntry(s, Stage::Velocity, new Value<Matrix>());
+
     // Tree acceleration kinematics can be calculated any time after Dynamics
     // stage and should be filled in first during realizeAcceleration() and then
     // marked valid so later computations during the same realization can
@@ -2751,6 +2758,116 @@ calcWeightedPVrTranspose(
             PVw_rt_j.rowScaleInPlace(ooWu); // now (Wu^-1 ~PV Tpv)_j
         }
     }
+}
+
+
+
+//==============================================================================
+//                               GET QDOT PROJECTOR
+//==============================================================================
+// Find the projector Π such that qdot = Π qdot0 is the closest qdot to qdot0
+// of the form qdot = N u, where the free u's satisfy the homogeneous
+// constraints [P;V] u = 0 and the prescribed u's are zero. Measuring the
+// distance in q-space keeps coordinates that do not appear in any constraint
+// fixed, even when N is not diagonal (e.g., Euler angles). This is an
+// equality-constrained least squares problem, solved with the null space
+// method:
+//
+//   uf   = Z y,     where the columns of Z are an orthonormal basis for the
+//                   null space of PVf,
+//   qdot = Nf Z y,  and
+//   y    = argmin ||(Nf Z) y - qdot0||,
+//
+// where Nf and PVf are N and [P;V] restricted to the free u's (uf). Both steps
+// use an SVD, so redundant constraints and near-singular N (e.g., Euler angles
+// near gimbal lock) are handled without forming normal equations, which would
+// square the conditioning of N. The rows of PVf are normalized first, since
+// scaling a constraint equation does not change its solutions. With the SVD
+// Nf Z = U S ~V, the solution is qdot = Nf Z pinv(Nf Z) qdot0 = Ur ~Ur qdot0,
+// where Ur are the columns of U up to the rank of Nf Z, so Π = Ur ~Ur. The
+// projector does not depend on qdot0, so it is computed once and cached.
+const Matrix& SimbodyMatterSubsystemRep::
+getQDotProjector(const State& s) const
+{
+    // The constraint force methods used to form [P;V] may use velocity-stage
+    // cache entries.
+    SimTK_STAGECHECK_GE_ALWAYS(getStage(s), Stage::Velocity,
+        "SimbodyMatterSubsystemRep::getQDotProjector()");
+
+    const CacheEntryIndex px = topologyCache.qdotProjectorCacheIndex;
+    if (isCacheValueRealized(s, px))
+        return Value<Matrix>::downcast(getCacheEntry(s, px));
+
+    const SBInstanceCache& ic = getInstanceCache(s);
+    const int mpv = ic.totalNHolonomicConstraintEquationsInUse
+                  + ic.totalNNonholonomicConstraintEquationsInUse;
+    const int nq  = getNQ(s);
+    const int nu  = getNU(s);
+    const int nfu = ic.getTotalNumFreeU();
+
+    Matrix& projector = Value<Matrix>::updDowncast(updCacheEntry(s, px));
+    projector.resize(nq, nq);
+    projector.setToZero();
+    if (nfu == 0) {
+        markCacheValueRealized(s, px);
+        return projector;
+    }
+
+    // Nf, one column per free u.
+    const Array_<UIndex>& freeU = getFreeUIndex(s);
+    Matrix Nf(nq, nfu);
+    Vector uj(nu, Real(0)), Nuj(nq);
+    for (int j=0; j < nfu; ++j) {
+        uj[freeU[j]] = 1;
+        multiplyByN(s, false, uj, Nuj);
+        uj[freeU[j]] = 0;
+        Nf(j) = Nuj;
+    }
+
+    // Calculate Z, the null space of PVf with normalized rows.
+    Matrix Z;
+    if (mpv == 0) {
+        Z.resize(nfu, nfu);
+        Z = Real(1);
+    } else {
+        // ~PVf, using unit weights.
+        Matrix PVrt(nfu, mpv);
+        calcWeightedPVrTranspose(s, Vector(mpv, Real(1)), Vector(nu, Real(1)),
+                                 PVrt);
+        Matrix PVf = ~PVrt;
+        for (int i=0; i < mpv; ++i) {
+            const Real rowNorm = PVf[i].norm();
+            if (rowNorm > 0)
+                PVf[i] /= rowNorm;
+        }
+
+        Vector sv;
+        Matrix U, Vt;
+        FactorSVD svd(PVf);
+        svd.getSingularValuesAndVectors(sv, U, Vt);
+        const int rank = svd.getRank();
+        // The rows of Vt past the rank span the null space.
+        Z = ~Vt(rank, 0, nfu - rank, nfu);
+    }
+    const int nz = Z.ncol();
+    if (nz == 0) {
+        markCacheValueRealized(s, px);
+        return projector;
+    }
+
+    // Π = Ur ~Ur.
+    const Matrix NfZ = Nf * Z;
+    Vector sv;
+    Matrix U, Vt;
+    FactorSVD svd(NfZ);
+    svd.getSingularValuesAndVectors(sv, U, Vt);
+    const int rank = svd.getRank();
+    if (rank > 0) {
+        const Matrix Ur = U(0, 0, nq, rank);
+        projector = Ur * ~Ur;
+    }
+    markCacheValueRealized(s, px);
+    return projector;
 }
 
 

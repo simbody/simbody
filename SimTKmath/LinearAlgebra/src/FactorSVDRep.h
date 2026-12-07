@@ -129,7 +129,7 @@ class FactorSVDRepBase {
         SimTK_APIARGCHECK_ALWAYS(false,"FactorSVD","inverse",
         "inverse(  std::complex<double> ) called with type that is inconsistent with the original matrix  \n");
     }
-    virtual int getRank() const {
+    virtual int getRank() {
        checkIfFactored( "getRank" );
        return(0);
     }
@@ -167,7 +167,7 @@ class FactorSVDRep : public FactorSVDRepBase {
 
     void getSingularValuesAndVectors( Vector_<RType>& values,   Matrix_<T>& leftVectors,  Matrix_<T>& rightVectors ) override;
     void getSingularValues( Vector_<RType>& values ) override;
-    int getRank();
+    int getRank() override;
     void solve( const Vector_<T>& b, Vector_<T>& x ) override;
     void solve( const Matrix_<T>& b, Matrix_<T>& x ) override;
 

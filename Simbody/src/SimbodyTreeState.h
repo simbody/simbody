@@ -156,7 +156,8 @@ public:
                           articulatedBodyVelocityCacheIndex,
                           dynamicsCacheIndex, 
                           treeAccelerationCacheIndex, 
-                          constrainedAccelerationCacheIndex;
+                          constrainedAccelerationCacheIndex,
+                          qdotProjectorCacheIndex;
 
 
     // These are instance variables that exist regardless of modeling

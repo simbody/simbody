@@ -317,7 +317,8 @@ void FactorSVDRep<T>::computeSVD( bool computeVectors, RType* values, T* leftVec
     LapackInterface::gesdd<T>(jobz, nRow,nCol,tempMatrix.data, nRow, values,
            leftVectors, nRow, rightVectors, nCol, info);
 
-    for(int i=0, rank=0;i<mn;i++) {
+    rank = 0;
+    for(int i=0;i<mn;i++) {
         if( values[i] > rcond*values[0] ) rank++;
     } 
 
