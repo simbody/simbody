@@ -1035,6 +1035,18 @@ void testCantileverFreeBeamJacobians() {
     SimTK_TEST(state.getSystemStage() < Stage::Instance);
     system.realize(state, Stage::Velocity);
     checkJacobiansByFiniteDifference(system, matter, state, mobods);
+
+    // Fit a realizable velocity using the active, non-default beam length.
+    const Vec3 targetU(1.3, -0.7, 0.9);
+    mobod1.setU(state, targetU);
+    system.realize(state, Stage::Velocity);
+    const Vec3 targetVelocity = mobod1.getMobilizerVelocity(state)[1];
+    // Linear velocity fitting leaves the third speed unchanged.
+    mobod1.setU(state, Vec3(-0.2, 0.5, targetU[2]));
+    mobod1.setUToFitLinearVelocity(state, targetVelocity);
+    system.realize(state, Stage::Velocity);
+    SimTK_TEST_EQ(mobod1.getU(state), targetU);
+    SimTK_TEST_EQ(mobod1.getMobilizerVelocity(state)[1], targetVelocity);
 }
 
 void testVariableMobilizerFrames() {
