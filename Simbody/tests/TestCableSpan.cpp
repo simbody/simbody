@@ -2013,7 +2013,7 @@ the initial zero-length geodesic does not produce a fold.
 **/
 void testZeroLengthGeodesicTangent() {
     const Vec3 origin(-0.2, 1.01, 0.);
-    const Real angle = -150. / 180. * Pi;
+    const Real angle = -150. * SimTK_DEGREE_TO_RADIAN;
     const Vec3 termination(4. * std::cos(angle), 4. * std::sin(angle), 0.1);
 
     MultibodySystem system;
