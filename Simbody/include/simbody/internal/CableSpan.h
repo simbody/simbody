@@ -578,6 +578,95 @@ public:
     @return The cable power. **/
     Real calcCablePower(const State& state, Real tension) const;
 
+    /** Compute the moment arms of this cable with respect to all generalized
+    coordinates q of the system, ignoring the effects of any kinematic
+    constraints in the system.
+
+    The moment arms are computed using the generalized force method of
+    Sherman, Seth, and Delp (2013), "What is a moment arm? Calculating muscle
+    effectiveness in biomechanical models using generalized coordinates". The
+    moment arm with respect to a coordinate qᵢ is
+    <pre>
+    rᵢ = ~f * Cᵢ / s
+    </pre>
+    where s is a unit cable tension, f = ~J * F are the mobility forces, and
+    Cᵢ is the coupling matrix: the generalized speeds u for which the rate of
+    qᵢ is 1. With constraints ignored, Cᵢ = N⁻¹ * qdot, where qdotᵢ = 1 and
+    all other qdot are zero. For mobilizers whose generalized speeds are not
+    the time derivatives of their coordinates (i.e., u != qdot), the moment arms
+    are mapped to q-space via r = ~N⁻¹ * f / s.
+
+    State must be realized to Stage::Position.
+    @param state State of the system.
+    @param momentArms The moment arms (one entry per q), resized if needed. **/
+    void calcMomentArmsIgnoringConstraints(
+        const State& state,
+        Vector& momentArms) const;
+
+    /** Compute the moment arm of this cable with respect to a single
+    generalized coordinate q, ignoring the effects of any kinematic
+    constraints in the system. See calcMomentArmsIgnoringConstraints() for
+    details.
+
+    State must be realized to Stage::Position.
+    @param state State of the system.
+    @param qIndex The index of the generalized coordinate in the system.
+    @return The moment arm. **/
+    Real calcMomentArmIgnoringConstraints(
+        const State& state,
+        QIndex qIndex) const;
+
+    /** Compute the moment arm of this cable with respect to a single
+    generalized coordinate qᵢ, taking into account the coordinates that are
+    coupled to qᵢ via the constraints enabled in `state`.
+
+    The moment arm is computed using the generalized force method (see
+    calcMomentArmsIgnoringConstraints()):
+    <pre>
+    rᵢ = ~f * Cᵢ / s
+    </pre>
+    where s is a unit cable tension and f are the resulting mobility forces.
+    The coupling matrix is Cᵢ = u / qdotᵢ, where u are a set of generalized
+    speeds such that the velocity-level constraints are satisfied.
+
+    Coordinates that are not involved in any constraint are held fixed during
+    computation of the coupling matrix. If more than one coupled motion is
+    possible, the one whose qdot is closest to moving qᵢ alone is used.
+    Coordinates prescribed as a function of time (e.g., by a
+    Constraint::PrescribedMotion or a Motion) are held fixed, since the moment
+    arm depends only on the system's geometry. To compute the moment arm with
+    respect to a coordinate that is locked or prescribed by a constraint, pass
+    a copy of the State with that constraint disabled. An exception is thrown if
+    qᵢ cannot move without violating the constraints enabled in `state`.
+
+    State must be realized to Stage::Velocity, since the constraints may use
+    velocity-stage information. The generalized speeds in `state` do not
+    affect the result if the velocity-level constraints are linear in the
+    generalized speeds (e.g., Constraint::NoSlip1D). Otherwise (e.g., a
+    nonlinear Constraint::SpeedCoupler), the allowed motions depend on the
+    speeds, and the constraints are linearized at the speeds in `state`.
+
+    @param state State of the system.
+    @param qIndex The index of the generalized coordinate in the system.
+    @return The moment arm. **/
+    Real calcMomentArm(const State& state, QIndex qIndex) const;
+
+    /** Compute the moment arms of this cable with respect to all generalized
+    coordinates, taking into account the coordinates that are coupled via the
+    constraints enabled in `state`. See calcMomentArm() for details. Rather
+    than throwing, the moment arm is set to NaN for each coordinate that
+    cannot move without violating the constraints enabled in `state`.
+
+    The constraint-dependent part of the computation is cached in `state` and
+    shared by all cables in the system until the Velocity stage is
+    invalidated, so this is much cheaper than calling calcMomentArm() once per
+    coordinate.
+
+    State must be realized to Stage::Velocity.
+    @param state State of the system.
+    @param momentArms The moment arms (one entry per q), resized if needed. **/
+    void calcMomentArms(const State& state, Vector& momentArms) const;
+
     /** Compute points on the path spanned by this cable suitable for
     visualization purposes.
     State must be realized to Stage::Position.
