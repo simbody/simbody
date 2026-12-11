@@ -1042,6 +1042,81 @@ void testMultipleArguments() {
     assertEqual(energy, system.calcEnergy(ts.getState()));
 }
 
+/**
+ * Rotations that are not each driven by "their own" mobility. A free-floating
+ * body carries a second body on a FunctionBased mobilizer whose rotation rates
+ * are thetadot = C*u for a constant matrix C. The velocity-dependent (bias)
+ * acceleration must match a finite difference of the body velocities along
+ * the motion, and with no forces the system momentum must be conserved.
+ */
+void testCoupledRotations(int nm, const Mat33& C) {
+    std::vector<std::vector<int> > coordIndices(6);
+    std::vector<const Function*> functions(6);
+    for (int i = 0; i < 3; ++i) {
+        // rotation i = sum_j C(i,j)*q_j
+        Vector coeff(nm+1, 0.0);
+        for (int j = 0; j < nm; ++j) {
+            coeff[j] = C(i,j);
+            coordIndices[i].push_back(j);
+        }
+        functions[i] = new Function::Linear(coeff);
+    }
+    for (int i = 3; i < 6; ++i)
+        functions[i] = new Function::Constant(0.0, 0);
+
+    MultibodySystem system;
+    SimbodyMatterSubsystem matter(system);
+    Body::Rigid body1(MassProperties(8.0, Vec3(0.01, -0.18, 0.005),
+        Inertia(0.12, 0.03, 0.11, 0.002, -0.001, 0.003).shiftFromMassCenter(
+            Vec3(-0.01, 0.18, -0.005), 8.0)));
+    Body::Rigid body2(MassProperties(3.5, Vec3(-0.005, -0.17, 0.01),
+        Inertia(0.05, 0.006, 0.048, 0.001, 0.0005, -0.002).shiftFromMassCenter(
+            Vec3(0.005, 0.17, -0.01), 3.5)));
+    MobilizedBody::Free free(matter.Ground(), body1);
+    MobilizedBody::FunctionBased fb(free, Transform(Vec3(0, -0.4, 0)), body2,
+                                    Transform(), nm, functions, coordIndices);
+    State state = system.realizeTopology();
+
+    free.setQToFitTransform(state, Transform(Rotation(0.4, UnitVec3(1,2,3)),
+                                             Vec3(0.1, 1, -0.2)));
+    free.setUToFitVelocity(state, SpatialVec(Vec3(0.3, -1.1, 0.7),
+                                             Vec3(0.2, 0.5, -0.4)));
+    for (int i = 0; i < nm; ++i) {
+        fb.setOneQ(state, i, 0.3 - 0.2*i);
+        fb.setOneU(state, i, 5.0 - 2.0*i);
+    }
+    system.realize(state, Stage::Velocity);
+
+    // (a) Bias acceleration vs. central difference of the body velocities
+    // along qdot with u held fixed.
+    Vector_<SpatialVec> A_GB;
+    matter.calcBodyAccelerationFromUDot(state, Vector(state.getNU(), 0.0),
+                                        A_GB);
+    const Real h = 1e-6;
+    State sp = state, sm = state;
+    sp.updQ() += h*state.getQDot();
+    sm.updQ() -= h*state.getQDot();
+    system.realize(sp, Stage::Velocity);
+    system.realize(sm, Stage::Velocity);
+    for (MobilizedBodyIndex b(1); b < matter.getNumBodies(); ++b) {
+        const MobilizedBody& mb = matter.getMobilizedBody(b);
+        const SpatialVec Afd = (mb.getBodyVelocity(sp)
+                                - mb.getBodyVelocity(sm)) / (2*h);
+        assertEqual(A_GB[b], Afd, 1e-5);
+    }
+
+    // (b) Momentum is conserved with no forces.
+    const SpatialVec mom0 = matter.calcSystemCentralMomentum(state);
+    RungeKuttaMersonIntegrator integ(system);
+    integ.setAccuracy(1e-10);
+    TimeStepper ts(system, integ);
+    ts.initialize(state);
+    ts.stepTo(0.5);
+    const State& s1 = ts.getState();
+    system.realize(s1, Stage::Velocity);
+    assertEqual(matter.calcSystemCentralMomentum(s1), mom0, 1e-7);
+}
+
 int main() {
     try {
         cout << "FunctionBased MobilizedBodies vs. Built-in Types: " << endl;
@@ -1087,6 +1162,16 @@ int main() {
 
         testFunctionBasedFreeVs2FunctionBased();
         cout << "F-B Free vs. Combination of Two Function-Based: Passed" << endl;
+
+        // One mobility drives all three rotations.
+        testCoupledRotations(1, Mat33(1,   0, 0,
+                                      0.3, 0, 0,
+                                      0.2, 0, 0));
+        // Rotations driven by mobilities in reverse order.
+        testCoupledRotations(3, Mat33(0, 0, 1,
+                                      0, 1, 0,
+                                      1, 0, 0));
+        cout << "Coupled Rotations: Passed" << endl;
     }
     catch(const std::exception& e) {
         cout << "exception: " << e.what() << endl;
