@@ -245,10 +245,33 @@ static void testBeamLength() {
     SimTK_TEST_EQ_TOL(error, 0, TOL);
 }
 
+static void testMobilizerFrames() {
+    MultibodySystem mbs;
+    SimbodyMatterSubsystem matter(mbs);
+    Body::Rigid body(MassProperties(1, Vec3(0), Inertia(1)));
+    MobilizedBody::CantileverFreeBeam beam(matter.Ground(), body, 1.0);
+    State s = mbs.realizeTopology();
+    // Leaving either frame at its default makes the initial fit bend
+    // the beam in the opposite direction.
+    beam.setInboardFrame(s, Transform(Vec3(0, -0.1, 0)));
+    beam.setOutboardFrame(s, Transform(Vec3(0, 0.1, 0)));
+    const Vec3 station(0, 0.1, -0.75);
+    s.updQ()[0] = 0.7;
+    mbs.realize(s, Stage::Position);
+    const Vec3 target = beam.getBodyTransform(s) * station;
+    s.updQ()[0] = 0;
+
+    const Real error = ObservedPointFitter::findBestFit(mbs, s,
+        vector<MobilizedBodyIndex>{beam.getMobilizedBodyIndex()},
+        vector<vector<Vec3>>{{station}}, vector<vector<Vec3>>{{target}}, 1e-8);
+    SimTK_TEST_EQ_TOL(error, 0, TOL);
+}
+
 int main() {
     SimTK_START_TEST("TestObservedPointFitter");
         SimTK_SUBTEST(testEllipsoidRadii);
         SimTK_SUBTEST(testBeamLength);
+        SimTK_SUBTEST(testMobilizerFrames);
         SimTK_SUBTEST(testUnconstrained);
         SimTK_SUBTEST(testConstrained);
     SimTK_END_TEST();
