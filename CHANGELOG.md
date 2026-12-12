@@ -9,6 +9,11 @@ PRs and issues that were included in a particular release.
 3.10 (in development)
 ---------------------
 
+* Fixed `MobilizedBody::FunctionBased` bias accelerations when one mobility
+  drives more than one rotation (for example, a knee whose three rotations all
+  follow the flexion angle) or mobilities drive the rotations out of order. The
+  rotation-2 x rotation-3 velocity product term was lost, so force-free systems
+  did not conserve momentum. (PR #909)
 * Added `CableSpanAlgorithm::AlignmentCost`, a path solver algorithm which
   directly penalizes misalignment between straight segments and oriented geodesic
   tangents, including reversed tangents. (PR #898)

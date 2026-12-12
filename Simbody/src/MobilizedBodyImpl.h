@@ -1919,27 +1919,17 @@ private:
 
             // Hdot_theta = [Wdot]*[Fq] + [W][Fqdot]
             // Hdot_x = [A]*[Fqdot]
-            Real *up = &u[0];
-            Vec<N> uv = Vec<N>::getAs(up);
-            Vec<N> uv1 = uv;
-            Vec<N> uv2 = uv;
-            
-            for(int i=1; i < N; i++){
-                uv1(i) = 0;
-            }
-            if(N > 2)
-                uv2(2) = 0;
-
-            // Spatial velocity
-            SpatialVec V = h*uv;
-            SpatialVec V1 = h*uv1;
-            SpatialVec V2 = h*uv2;
-            // First V[0] is angular velocity, omega
-            //Mat33 Wdot(Vec3(0), Vec3(V[0](0),0,0)%(Vec3::getAs(&W(0,1))), Vec3(V[0](0),V[0](1),0)%(Vec3::getAs(&W(0,2))));
-            Mat33 Wdot(Vec3(0), V1[0]%(Vec3::getAs(&W(0,1))), V2[0]%(Vec3::getAs(&W(0,2))));
-            
-            //Sanity check Omega == V[0]
-            Mat31 Omega = W*(Fq.template getSubMat<3,N>(0,0))*(Mat<N,1>::getAs(up));
+            // Column j of W is rotation axis j after rotations 0..j-1 have
+            // been applied, so it turns with the angular velocity of those
+            // earlier rotations only. With rotation rates thetadot = Fq_theta*u:
+            //   Wdot = [0, w1 x W(:,1), w12 x W(:,2)],
+            //   w1 = thetadot(0)*W(:,0),  w12 = w1 + thetadot(1)*W(:,1).
+            // (Zeroing entries of u does not isolate these unless mobility i
+            // drives rotation i alone.)
+            const Vec3 thetadot = Fq.template getSubMat<3,N>(0,0)*Vec<N>::getAs(&u[0]);
+            const Vec3 w1  = thetadot(0)*Vec3::getAs(&W(0,0));
+            const Vec3 w12 = w1 + thetadot(1)*Vec3::getAs(&W(0,1));
+            Mat33 Wdot(Vec3(0), w1%(Vec3::getAs(&W(0,1))), w12%(Vec3::getAs(&W(0,2))));
 
             Mat31 temp;
             for(int i=0; i < N; i++){
