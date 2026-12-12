@@ -23,6 +23,8 @@
 
 #include "SimTKmath.h"
 #include "simbody/internal/MobilizedBody.h"
+#include "simbody/internal/MobilizedBody_CantileverFreeBeam.h"
+#include "simbody/internal/MobilizedBody_Ellipsoid.h"
 #include "simbody/internal/MobilizedBody_Ground.h"
 #include "simbody/internal/MobilizedBody_Free.h"
 #include "simbody/internal/MultibodySystem.h"
@@ -306,10 +308,30 @@ Real ObservedPointFitter::findBestFit
         for (int ob=0; ob < (int)originalBodyIxs.size(); ++ob) {
             const MobilizedBody& copyMobod = copyMatter.getMobilizedBody(copyBodyIxs[ob]);
             const MobilizedBody& origMobod = matter.getMobilizedBody(originalBodyIxs[ob]);
-            if (ob==0 && hasArtificialBaseBody)
-                copyMobod.setQToFitTransform(copyState, guessX_GB[origMobod.getMobilizedBodyIndex()]);
-            else
-                copyMobod.setQFromVector(copyState, origMobod.getQAsVector(tempState));
+            if (ob==0 && hasArtificialBaseBody) {
+                copyMobod.setQToFitTransform(copyState,
+                    guessX_GB[origMobod.getMobilizedBodyIndex()]);
+                continue;
+            }
+            if (origMobod.isGround()) continue;
+
+            // The cloned system starts with default geometry. Use the same
+            // mobilizer frames and dimensions as the full-system fit.
+            copyMobod.setInboardFrame(copyState,
+                origMobod.getInboardFrame(tempState));
+            copyMobod.setOutboardFrame(copyState,
+                origMobod.getOutboardFrame(tempState));
+            using Ellipsoid = MobilizedBody::Ellipsoid;
+            using Beam = MobilizedBody::CantileverFreeBeam;
+            if (Ellipsoid::isInstanceOf(origMobod)) {
+                Ellipsoid::downcast(copyMobod).setRadii(copyState,
+                    Ellipsoid::downcast(origMobod).getRadii(tempState));
+            } else if (Beam::isInstanceOf(origMobod)) {
+                Beam::downcast(copyMobod).setLength(copyState,
+                    Beam::downcast(origMobod).getLength(tempState));
+            }
+            copyMobod.setQFromVector(copyState,
+                origMobod.getQAsVector(tempState));
         }
 
         Array_<Array_<Vec3> > copyStations(copyMatter.getNumBodies());

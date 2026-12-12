@@ -18,6 +18,10 @@ PRs and issues that were included in a particular release.
   length from the state. Added `multiplyByPositionJacobianWrtLength()` and
   `multiplyByPositionJacobianWrtLengthTranspose()` for the sensitivity of body
   origin positions to the beam length.
+* `ObservedPointFitter` now uses the current mobilizer frames, ellipsoid radii,
+  and cantilever beam lengths for its initial fits. Using the default geometry
+  could produce a poor fit after these values were changed in the `State`.
+  (PR #908)
 
 3.9 (November 2026)
 -------------------
