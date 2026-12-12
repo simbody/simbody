@@ -424,6 +424,7 @@ Simon Radler        |@sradler       |Build as a CMake subproject
 Adam Hampel         |@AdamHampel    |New contributor documentation
 Guilhem Saurel      |@nim65s        |Nix packaging and CI
 Will Wang           |@willwng       |CableSpan bug fix
+Jinwoo Hwang        |@luorix1       |FunctionBased mobilizer bug fix
 Charles Schwieters  |               |Provided initial multibody code
 Abhinandan Jain     |               |Underlying spatial algebra formulation
 Isaac Newton        |               |F=ma, calculus, etc.
