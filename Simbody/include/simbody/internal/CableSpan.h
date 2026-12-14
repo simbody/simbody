@@ -44,6 +44,11 @@ SimTK_DEFINE_UNIQUE_INDEX_TYPE(CableSpanIndex);
 These are the different solver options for computing the optimal path of a
 CableSpan. These options change the cost function and the computed descending
 direction for reaching the optimal path.
+
+In all algorithms, reversed geodesic tangents (dot(e,t) < 0) are reinitialized
+with zero length, or lifted off the surface if the adjacent straight line
+segments double back on each other.
+
 see CableSpan::setAlgorithm **/
 enum class CableSpanAlgorithm
 {
@@ -131,22 +136,17 @@ enum class CableSpanAlgorithm
     vectors, f = sum (1 - dot(e,t)), which vanishes for any tangent-continuous
     path. Such a path is a stationary point of the cable length but not
     necessarily a minimum, so this algorithm does not guarantee a minimum
-    length solution. It also does not drive lift-off: the solver follows the
-    smooth wrapping solution and may fail to converge when that solution
-    ceases to exist (e.g., as a geodesic's length goes to zero).
+    length solution. For example, it can converge to a geodesic arc longer
+    than pi on a sphere or remain on a long wrap. It also does not drive
+    lift-off: the solver follows the smooth wrapping solution and may fail to
+    converge when that solution ceases to exist (e.g., as a geodesic's length
+    goes to zero).
 
     A regularized Gauss-Newton step uses the analytic derivatives of the three
     residual components in the moving Frenet frame. Column-scaled damping,
     including the curve-length correction, decreases with the alignment error
     at each obstacle's contact points down to a small floor. Convergence is
-    measured using the maximum misalignment angle in radians.
-
-    Exactly reversed tangents (e = -t) are a stationary point of this cost. If
-    a geodesic's tangent is reversed (dot(e,t) < 0) at either contact point
-    when a solve begins the geodesic is first reinitialized with zero length,
-    or lifted off the surface if the adjacent straight line segments double
-    back on each other.
-    **/
+    measured using the maximum misalignment angle in radians. **/
     AlignmentCost,
 };
 
@@ -510,6 +510,14 @@ public:
     where straight- and curved-line segments meet, measured in radians. When
     computing the optimal path this smoothness is optimized, and the solver
     stops when reaching given tolerance.
+
+    At each contact point the angle is computed between the straight line
+    direction e and the geodesic tangent t, using the geodesic's Frenet frame
+    (t,n,b):
+    <pre>
+    angle = atan2(hypot(dot(e,n), dot(e,b)), dot(e,t))
+    </pre>
+    so a folded path (e = -t) has a smoothness of pi.
     **/
     Real getSmoothnessTolerance() const;
 
