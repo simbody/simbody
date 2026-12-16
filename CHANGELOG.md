@@ -33,6 +33,20 @@ PRs and issues that were included in a particular release.
 * Fixed a `CableSpan` whose straight line passes through an obstacle along the
   surface normal at the contact point hint being reported as a converged,
   perfectly smooth path. (PR #905)
+* Added `CableSpan` moment arm methods based on the generalized force method of
+  Sherman, Seth, and Delp (2013). `calcMomentArmsIgnoringConstraints()` and
+  `calcMomentArmIgnoringConstraints()` treat each generalized coordinate
+  independently, while `calcMomentArms()` and `calcMomentArm()` account for
+  coordinates coupled to it by the constraints enabled in the `State`, holding
+  prescribed coordinates fixed. The constraint coupling is computed once per
+  `State` and shared by all cables, so `calcMomentArms()` is much cheaper than
+  calling `calcMomentArm()` for each coordinate. (PR #907)
+* Fixed `FactorSVD::getRank()` always returning 0. (PR #907)
+* Added `CableSpanStation`, which lets the origin, termination, and via points
+  of a `CableSpan` move relative to their bodies as a function of generalized
+  coordinates. Cable length, lengthening speed, power, moment arms, and applied
+  forces account for the motion of moving stations, including the work they do
+  through their coordinates. (PR #910)
 
 3.9 (November 2026)
 -------------------
