@@ -34,10 +34,14 @@ CMake to use the version of the compiler that you intend to use. Note
 that you must use a version that is compatible with the installed 
 Simbody binaries, which should have been built with the same compiler.
 
-There are platform dependencies regarding running CMake; basically either
-click on the icon (Windows) or run the ccmake UI. Make sure it understands
-where Simbody was installed (if not in the obvious place, then use the
-SIMBODY_HOME environment variable to give it a hint).
+Use the CMake GUI or ccmake to configure the examples. If CMake cannot
+find Simbody, set Simbody_DIR in the CMake cache to the directory
+containing SimbodyConfig.cmake. For an installation under <prefix>, this
+is <prefix>/cmake on Windows and usually <prefix>/lib/cmake/simbody on
+Unix. Some Linux distributions use a multiarch directory such as
+lib/x86_64-linux-gnu in place of lib.
+
+Alternatively, set Simbody_ROOT or CMAKE_PREFIX_PATH to <prefix>.
 
 For help, post to the Simbody project help Forum, at 
 https://simtk.org/home/simbody, Public Forums. Simbody can be obtained 
