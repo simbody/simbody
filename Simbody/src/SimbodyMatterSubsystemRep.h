@@ -1315,6 +1315,13 @@ public:
         const Vector&    Wuinv, // 1/u weights
         Matrix&          PVrt) const;
 
+    // Get the nq X nq orthogonal projector Π such that qdot = Π qdot0 is the
+    // closest qdot to qdot0 of the form qdot = N u, where u satisfies the
+    // homogeneous velocity-level constraints [P;V] u = 0 and the prescribed
+    // u's are zero. Computed on first request and cached until the Velocity
+    // stage is invalidated. Requires Stage::Velocity.
+    const Matrix& getQDotProjector(const State& s) const;
+
     const Array_<QIndex>& getFreeQIndex(const State& state) const;
     const Array_<QIndex>& getPresQIndex(const State& state) const;
     const Array_<QIndex>& getZeroQIndex(const State& state) const;

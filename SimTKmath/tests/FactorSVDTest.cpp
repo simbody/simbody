@@ -180,6 +180,30 @@ int main () {
              printf("\n");
          }
 
+        // The rank is the same whether it is computed on its own, along
+        // with the singular values, or by a solve.
+        FactorSVD rankSVD(a);
+        ASSERT( rankSVD.getRank() == 4 );
+        FactorSVD rankSVDWithValues(a);
+        rankSVDWithValues.getSingularValuesAndVectors( singularValues,
+                leftVectors, rightVectors );
+        ASSERT( rankSVDWithValues.getRank() == 4 );
+        FactorSVD rankSVDWithSolve(a);
+        Vector xa;
+        rankSVDWithSolve.solve( Vector(4, 1.0), xa );
+        ASSERT( rankSVDWithSolve.getRank() == 4 );
+
+        // The two smallest singular values are below 0.2 of the largest.
+        FactorSVD rankSVDWithRcond(a, 0.2);
+        ASSERT( rankSVDWithRcond.getRank() == 2 );
+
+        Real D[4] = { 1.0,   2.0,
+                      2.0,   4.0  };
+        Matrix d(2,2, D);
+        FactorSVD dsvd(d);
+        ASSERT( dsvd.getRank() == 1 );
+        ASSERT( zsvd.getRank() == 0 );
+
         return 0;
     } 
     catch (std::exception& e) {
