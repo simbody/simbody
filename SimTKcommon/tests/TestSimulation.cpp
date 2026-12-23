@@ -861,9 +861,81 @@ void testOne() {
     }
 }
 
+// Advance time without changing any continuous state variables, committing the
+// auto-update discrete variables (such as Delay buffers) like an integrator
+// does at the start of a step.
+static void advanceTo(const System& sys, State& state, Real t) {
+    state.autoUpdateDiscreteVariables();
+    state.setTime(t);
+    sys.realize(state, Stage::Acceleration);
+}
+
+// A Delay measure with zero delay must always have the same value as its
+// source measure (issue #360).
+void testZeroDelay() {
+    TestSystem sys;
+    TestSubsystem subsys(sys);
+
+    Measure::Sinusoid timeSource(subsys, 1, 2*Pi, 0);
+    Measure::Variable varSource(subsys, Stage::Position, 5);
+
+    Measure::Delay timeDelay(subsys, timeSource, 0);
+    Measure::Delay varDelay(subsys, varSource, 0);
+    // This one starts out with a delay, which is removed below.
+    Measure::Delay changedDelay(subsys, timeSource, 0.1);
+
+    State state = sys.realizeTopology();
+    sys.realizeModel(state);
+    HandleEventsOptions handleOpts;
+    HandleEventsResults results;
+    sys.handleEvents(state, Event::Cause::Initialization,
+                     Array_<EventId>(), handleOpts, results);
+    sys.realize(state, Stage::Acceleration);
+
+    for (int i=1; i <= 20; ++i) {
+        const Real t = 0.05*i;
+        advanceTo(sys, state, t);
+        ASSERT_EQ(timeDelay.getValue(state), std::sin(2*Pi*t));
+        // Steps are half the delay here so the delayed value was saved.
+        if (i >= 2)
+            ASSERT_EQ(changedDelay.getValue(state), std::sin(2*Pi*(t-0.1)));
+
+        // Must see a change made to the source without time advancing.
+        ASSERT_EQ(varDelay.getValue(state), varSource.getValue(state));
+        varSource.setValue(state, i);
+        ASSERT_EQ(varDelay.getValue(state), Real(i));
+        sys.realize(state, Stage::Acceleration);
+    }
+
+    // Changing the delay is a topological change.
+    timeDelay.setDelay(0.1);
+    changedDelay.setDelay(0);
+    state = sys.realizeTopology();
+    sys.realizeModel(state);
+    sys.handleEvents(state, Event::Cause::Initialization,
+                     Array_<EventId>(), handleOpts, results);
+    sys.realize(state, Stage::Acceleration);
+
+    for (int i=1; i <= 20; ++i) {
+        const Real t = 0.05*i;
+        advanceTo(sys, state, t);
+        ASSERT_EQ(changedDelay.getValue(state), std::sin(2*Pi*t));
+        if (i >= 2)
+            ASSERT_EQ(timeDelay.getValue(state), std::sin(2*Pi*(t-0.1)));
+    }
+
+    // The current source value is needed only if there is no delay.
+    Measure::Result posSource(subsys, Stage::Position, Stage::Dynamics);
+    Measure::Delay posDelay(subsys, posSource, 0);
+    ASSERT(posDelay.getDependsOnStage() == Stage::Position);
+    posDelay.setDelay(0.1);
+    ASSERT(posDelay.getDependsOnStage() == Stage::Time);
+}
+
 int main() {
     try {
         testOne();
+        testZeroDelay();
     } catch(const std::exception& e) {
         cout << "exception: " << e.what() << endl;
         return 1;

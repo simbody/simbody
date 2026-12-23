@@ -33,6 +33,8 @@ PRs and issues that were included in a particular release.
 * Fixed a `CableSpan` whose straight line passes through an obstacle along the
   surface normal at the contact point hint being reported as a converged,
   perfectly smooth path. (PR #905)
+* Fixed a `Measure::Delay` with zero delay returning a value extrapolated from
+  earlier steps instead of the current value of its source measure. (issue #360)
 
 3.9 (November 2026)
 -------------------
