@@ -462,6 +462,13 @@ protected:
     derivatives of this %Measure. **/
     int getNumCacheEntries() const {return (int)derivIx.size();}
 
+    /** Change the number of cache entries that will be allocated for the value
+    and derivatives of this %Measure. This is a topological change. **/
+    void setNumCacheEntries(int numCacheEntries) {
+        derivIx.resize(numCacheEntries);
+        this->invalidateTopologyCache();
+    }
+
     /** Get a const reference to the value stored in one of this %Measure's
     cache entries, indexed by the derivative order (with the value treated as
     the 0th derivative). **/
@@ -2031,13 +2038,16 @@ class Measure_<T>::Delay::Implementation: public Measure_<T>::Implementation {
     typedef Measure_Delay_Buffer<T> Buffer;
 public:
     // Allocate one cache entry in the base class for the value; we allocate
-    // a specialized one for the buffer.
+    // a specialized one for the buffer. If the delay is zero this Measure just
+    // passes through the current value of the source measure, so we don't need
+    // either of those.
     Implementation() 
     :   Measure_<T>::Implementation(1), m_delay(NaN),
         m_canUseCurrentValue(false), m_useLinearInterpolationOnly(false) {}
 
     Implementation(const Measure_<T>& source, Real delay)
-    :   Measure_<T>::Implementation(1), m_source(source), m_delay(delay),
+    :   Measure_<T>::Implementation(delay == 0 ? 0 : 1),
+        m_source(source), m_delay(delay),
         m_canUseCurrentValue(false), m_useLinearInterpolationOnly(false) {}
 
     // Default copy constructor gives us a new Implementation object,
@@ -2053,7 +2063,7 @@ public:
     void setDelay(Real delay) {
         if (delay != this->m_delay) {
             this->m_delay = delay;
-            this->invalidateTopologyCache();
+            this->setNumCacheEntries(delay == 0 ? 0 : 1);
         }
     }
 
@@ -2090,11 +2100,16 @@ public:
     {   return 0; }
 
     // If we are allowed to use the current value of the source measure to
-    // determine the delayed value, the depends-on stage here is the same as
-    // for the source; otherwise it is Stage::Time.
+    // determine the delayed value, or there is no delay, the depends-on stage
+    // here is the same as for the source; otherwise it is Stage::Time.
     Stage getDependsOnStageVirtual(int order) const override 
-    {   return this->m_canUseCurrentValue ? m_source.getDependsOnStage(order)
-                                          : Stage::Time; }
+    {   return this->m_canUseCurrentValue || isPassThrough()
+            ? m_source.getDependsOnStage(order) : Stage::Time; }
+
+    // This is only called if there is no delay; see constructor.
+    const T& getUncachedValueVirtual(const State& s, int derivOrder) const
+        override
+    {   return m_source.getValue(s, derivOrder); }
 
     // Calculate the delayed value and return it to the Measure base class to
     // be put in a cache entry.
@@ -2108,6 +2123,7 @@ public:
     }
 
     void initializeVirtual(State& s) const override {
+        if (isPassThrough()) return; // no buffer
         assert(m_bufferIx.isValid());
         const Subsystem& subsys = this->getSubsystem();
         Buffer& buffer = Value<Buffer>::updDowncast
@@ -2118,6 +2134,7 @@ public:
     }
 
     void realizeMeasureTopologyVirtual(State& s) const override {
+        if (isPassThrough()) return; // no buffer
         m_bufferIx = this->getSubsystem()
             .allocateAutoUpdateDiscreteVariable(s, Stage::Report,
                 new Value<Buffer>(), getDependsOnStageVirtual(0));
@@ -2126,6 +2143,7 @@ public:
     /** In case no one has updated the value of this measure yet, we have
     to make sure it gets updated before the integration moves ahead. **/
     void realizeMeasureAccelerationVirtual(const State& s) const override {
+        if (isPassThrough()) return; // no buffer
         updateBuffer(s);
     }
 
@@ -2149,6 +2167,8 @@ public:
         subsys.markDiscreteVarUpdateValueRealized(s,m_bufferIx);
     }
 private:
+    bool isPassThrough() const {return m_delay == 0;}
+
     // TOPOLOGY STATE
     Measure_<T>     m_source;
     Real            m_delay;

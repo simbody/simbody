@@ -43,6 +43,8 @@ PRs and issues that were included in a particular release.
   values, which are NaN in Debug builds, instead of the zero solution when the
   factored matrix has rank 0. This caused `TestCableSpan` to fail in Debug
   builds.
+* Fixed a `Measure::Delay` with zero delay returning a value extrapolated from
+  earlier steps instead of the current value of its source measure. (issue #360)
 
 3.9 (November 2026)
 -------------------
