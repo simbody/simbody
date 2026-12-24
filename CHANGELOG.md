@@ -9,6 +9,12 @@ PRs and issues that were included in a particular release.
 3.10 (in development)
 ---------------------
 
+* Fixed `CMakePresets.json` `inherits` ordering so that build-type presets take
+  effect. The `default`, `dev-default`, `msvc-default`, and `msvc-dev-default`
+  presets now configure `RelWithDebInfo`, as intended and as the README
+  recommends, rather than `Release`. The Linux CI `ci-make-gcc-linux-debug` and
+  `ci-make-clang-linux-debug` presets now actually build `Debug`; they had been
+  building `Release`.
 * Fixed `MobilizedBody::FunctionBased` bias accelerations when one mobility
   drives more than one rotation (for example, a knee whose three rotations all
   follow the flexion angle) or mobilities drive the rotations out of order. The

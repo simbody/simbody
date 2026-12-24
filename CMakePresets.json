@@ -93,8 +93,8 @@
             "displayName": "Default build configuration",
             "description": "The right build configuration for most users",
             "inherits": [
-                "base",
-                "relwithdebinfo"
+                "relwithdebinfo",
+                "base"
             ],
             "cacheVariables": {
                 "BUILD_TESTING": false,
@@ -110,9 +110,9 @@
             "displayName": "Default MSVC build configuration",
             "description": "The right MSVC build configuration for most users",
             "inherits": [
+                "relwithdebinfo",
                 "base",
-                "windows",
-                "relwithdebinfo"
+                "windows"
             ],
             "cacheVariables": {
                 "BUILD_TESTING": false,
@@ -131,8 +131,8 @@
             "displayName": "Default build configuration for devs",
             "description": "The right build configuration for most developers",
             "inherits": [
-                "base",
-                "relwithdebinfo"
+                "relwithdebinfo",
+                "base"
             ],
             "environment": {
                 "CXXFLAGS": "-Wall"
@@ -143,9 +143,9 @@
             "displayName": "Default MSVC build configuration for devs",
             "description": "The right MSVC build configuration for most developers",
             "inherits": [
+                "relwithdebinfo",
                 "base",
-                "windows",
-                "relwithdebinfo"
+                "windows"
             ],
             "environment": {
                 "CXXFLAGS": "/WX"
@@ -156,9 +156,9 @@
             "displayName": "Windows CI default",
             "description": "Default CI configuration for Windows (MSVC, Release)",
             "inherits": [
+                "release",
                 "msvc-dev-default",
-                "windows",
-                "release"
+                "windows"
             ]
         },
         {
@@ -199,9 +199,9 @@
             "displayName": "Configure Linux CI (Make, Clang, Debug)",
             "description": "CI configuration for Linux (Make, Clang, Debug)",
             "inherits": [
+                "debug",
                 "clang",
-                "ci-linux",
-                "debug"
+                "ci-linux"
             ]
         },
         {
@@ -218,9 +218,9 @@
             "displayName": "Configure Linux CI (Make, GCC, Debug)",
             "description": "CI configuration for Linux (Make, GCC, Debug)",
             "inherits": [
+                "debug",
                 "gcc",
-                "ci-linux",
-                "debug"
+                "ci-linux"
             ]
         }
     ],
