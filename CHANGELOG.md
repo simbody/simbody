@@ -34,7 +34,8 @@ PRs and issues that were included in a particular release.
   surface normal at the contact point hint being reported as a converged,
   perfectly smooth path. (PR #905)
 * Fixed a `Measure::Delay` with zero delay returning a value extrapolated from
-  earlier steps instead of the current value of its source measure. (issue #360)
+  earlier steps instead of the current value of its source measure.
+  (issue #360, PR #914)
 
 3.9 (November 2026)
 -------------------

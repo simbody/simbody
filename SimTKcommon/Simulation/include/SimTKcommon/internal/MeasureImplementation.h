@@ -465,6 +465,11 @@ protected:
     /** Change the number of cache entries that will be allocated for the value
     and derivatives of this %Measure. This is a topological change. **/
     void setNumCacheEntries(int numCacheEntries) {
+        SimTK_ERRCHK1(numCacheEntries >= 0,
+            "Measure_<T>::Implementation::setNumCacheEntries()",
+            "The number of cache entries must be nonnegative but was %d.",
+            numCacheEntries);
+
         derivIx.resize(numCacheEntries);
         this->invalidateTopologyCache();
     }
@@ -2109,7 +2114,8 @@ public:
     // This is only called if there is no delay; see constructor.
     const T& getUncachedValueVirtual(const State& s, int derivOrder) const
         override
-    {   return m_source.getValue(s, derivOrder); }
+    {   assert(isPassThrough() && derivOrder == 0);
+        return m_source.getValue(s, derivOrder); }
 
     // Calculate the delayed value and return it to the Measure base class to
     // be put in a cache entry.
@@ -2134,7 +2140,10 @@ public:
     }
 
     void realizeMeasureTopologyVirtual(State& s) const override {
-        if (isPassThrough()) return; // no buffer
+        if (isPassThrough()) { // no buffer
+            m_bufferIx.invalidate(); // might have had one earlier
+            return;
+        }
         m_bufferIx = this->getSubsystem()
             .allocateAutoUpdateDiscreteVariable(s, Stage::Report,
                 new Value<Buffer>(), getDependsOnStageVirtual(0));
