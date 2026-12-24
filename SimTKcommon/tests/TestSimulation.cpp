@@ -861,6 +861,19 @@ void testOne() {
     }
 }
 
+// Get a new State that has been initialized and realized at time zero. This is
+// also needed after any topological change.
+static State initialize(const System& sys) {
+    State state = sys.realizeTopology();
+    sys.realizeModel(state);
+    HandleEventsOptions handleOpts;
+    HandleEventsResults results;
+    sys.handleEvents(state, Event::Cause::Initialization,
+                     Array_<EventId>(), handleOpts, results);
+    sys.realize(state, Stage::Acceleration);
+    return state;
+}
+
 // Advance time without changing any continuous state variables, committing the
 // auto-update discrete variables (such as Delay buffers) like an integrator
 // does at the start of a step.
@@ -884,13 +897,7 @@ void testZeroDelay() {
     // This one starts out with a delay, which is removed below.
     Measure::Delay changedDelay(subsys, timeSource, 0.1);
 
-    State state = sys.realizeTopology();
-    sys.realizeModel(state);
-    HandleEventsOptions handleOpts;
-    HandleEventsResults results;
-    sys.handleEvents(state, Event::Cause::Initialization,
-                     Array_<EventId>(), handleOpts, results);
-    sys.realize(state, Stage::Acceleration);
+    State state = initialize(sys);
 
     for (int i=1; i <= 20; ++i) {
         const Real t = 0.05*i;
@@ -910,11 +917,7 @@ void testZeroDelay() {
     // Changing the delay is a topological change.
     timeDelay.setDelay(0.1);
     changedDelay.setDelay(0);
-    state = sys.realizeTopology();
-    sys.realizeModel(state);
-    sys.handleEvents(state, Event::Cause::Initialization,
-                     Array_<EventId>(), handleOpts, results);
-    sys.realize(state, Stage::Acceleration);
+    state = initialize(sys);
 
     for (int i=1; i <= 20; ++i) {
         const Real t = 0.05*i;
@@ -923,19 +926,71 @@ void testZeroDelay() {
         if (i >= 2)
             ASSERT_EQ(timeDelay.getValue(state), std::sin(2*Pi*(t-0.1)));
     }
+}
 
-    // The current source value is needed only if there is no delay.
+// Check zero delay at time zero and in the middle of a step, for a copy of a
+// Delay measure, and for sources that are set by hand or are not scalars.
+void testZeroDelaySources() {
+    TestSystem sys;
+    TestSubsystem subsys(sys);
+
+    // This is a cosine so it isn't zero at time zero.
+    Measure::Sinusoid timeSource(subsys, 1, 2*Pi, Pi/2);
+    Measure::Delay timeDelay(subsys, timeSource, 0);
+    Measure::Delay copiedDelay;
+    copiedDelay.deepAssign(timeDelay);
+    subsys.adoptMeasure(copiedDelay);
+
     Measure::Result posSource(subsys, Stage::Position, Stage::Dynamics);
     Measure::Delay posDelay(subsys, posSource, 0);
     ASSERT(posDelay.getDependsOnStage() == Stage::Position);
-    posDelay.setDelay(0.1);
-    ASSERT(posDelay.getDependsOnStage() == Stage::Time);
+
+    Measure_<Vector>::Variable vecSource(subsys, Stage::Position,
+                                         Vector(Vec3(1,2,3)));
+    Measure_<Vector>::Delay vecDelay(subsys, vecSource, 0);
+
+    // This fails if anything asks for the value of posSource, which has not
+    // been set yet.
+    State state = initialize(sys);
+    ASSERT_EQ(timeDelay.getValue(state), Real(1));
+    ASSERT_EQ(copiedDelay.getValue(state), Real(1));
+
+    // Change the time without committing the auto-update discrete variables,
+    // like an integrator does during a step.
+    state.setTime(0.2);
+    sys.realize(state, Stage::Position);
+    ASSERT_EQ(timeDelay.getValue(state), std::cos(2*Pi*0.2));
+    ASSERT_EQ(copiedDelay.getValue(state), std::cos(2*Pi*0.2));
+    posSource.setValue(state, 42);
+    ASSERT_EQ(posDelay.getValue(state), Real(42));
+
+    // The size of a Vector can change too.
+    ASSERT(vecDelay.getValue(state).size() == 3);
+    vecSource.setValue(state, Vector(Vec2(7,8)));
+    ASSERT(vecDelay.getValue(state).size() == 2);
+    ASSERT_EQ(vecDelay.getValue(state)[1], Real(8));
+
+    // With a delay we get the value that was saved during initialization.
+    vecDelay.setDelay(0.1);
+    ASSERT(vecDelay.getDependsOnStage() == Stage::Time);
+    state = initialize(sys);
+    vecSource.setValue(state, Vector(Vec2(7,8)));
+    ASSERT(vecDelay.getValue(state).size() == 3);
+    ASSERT_EQ(vecDelay.getValue(state)[1], Real(2));
+
+    // Go back to no delay.
+    vecDelay.setDelay(0);
+    state = initialize(sys);
+    vecSource.setValue(state, Vector(Vec2(7,8)));
+    ASSERT(vecDelay.getValue(state).size() == 2);
+    ASSERT_EQ(vecDelay.getValue(state)[1], Real(8));
 }
 
 int main() {
     try {
         testOne();
         testZeroDelay();
+        testZeroDelaySources();
     } catch(const std::exception& e) {
         cout << "exception: " << e.what() << endl;
         return 1;
