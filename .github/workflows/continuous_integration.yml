@@ -125,6 +125,14 @@ jobs:
       - name: Install packages
         run: dnf install -y lapack-devel freeglut-devel libXi-devel libXmu-devel doxygen clang zip
 
+      # Preset ordering note: in CMakePresets.json, when several presets in an
+      # "inherits" list set the same field, the earlier entry wins (and so does
+      # anything it inherits). The hidden "base" preset inherits "release", and
+      # "ci-linux" inherits "base", so a build-type preset such as "debug" or
+      # "relwithdebinfo" must be listed BEFORE "ci-linux", "base", or any other
+      # preset that inherits them. Otherwise CMAKE_BUILD_TYPE silently falls
+      # back to Release. The "release" entry in ci-msvc-windows-release is first
+      # for the same reason.
       - name: Configure
         run: |
           cmake -S $GITHUB_WORKSPACE --preset ci-make-${{ matrix.compiler }}-linux-${{ matrix.build_type }} -LAH
