@@ -951,6 +951,10 @@ already in the buffer that is later than any requested delayed time. That
 could have a substantial performance penalty if steps much larger than the
 delay would otherwise have been taken.
 
+If the \a delay is zero, this %Measure is just a pass-through whose value is
+always the current value of its \a source. In that case it depends on the same
+stage as the \a source does, and the \a source must not depend on it.
+
 <h3>%Implementation</h3>
 This %Measure maintains a variable-sized buffer holding values that the 
 \a source measure and its time derivative (if available) had at each time step
