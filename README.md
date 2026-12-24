@@ -295,6 +295,7 @@ There are two ways to get the source code.
     2. Clone the github repository into `~/simbody-source`.
 
             $ git clone https://github.com/simbody/simbody.git ~/simbody-source
+            $ cd ~/simbody-source
             $ git checkout Simbody-3.9
 
     3. In the last line above, we assumed you want to build a released version.
@@ -310,16 +311,18 @@ There are two ways to get the source code.
 
 #### Configure and generate Makefiles
 
+Run the configure, build, test, and install commands from the Simbody source directory (`~/simbody-source`).
+
 1. Configure your Simbody build with CMake. We'll use the `cmake` command but you could also use the interactive tools `ccmake` or `cmake-gui`. You have a few configuration options to play with here.
 
     * If you don't want to fuss with any options, run:
 
-            $ cmake ~/simbody-source --preset=default
+            $ cmake --preset=default
 
       Presets specify a set of standard build variables. The `default` preset is recommended for most users. Preset build directories are located at `${simbody-source-dir}/out/build/${preset-name}`.
-    * Where do you want to install Simbody? By default, it is installed to `/usr/local/`. That's a great default option, especially if you think you'll only use one version of Simbody at a time. You can change this via the `CMAKE_INSTALL_PREFIX` variable. Let's choose `~/simbody`:
+    * The `default` preset installs Simbody in `out/install/default` under the source directory. To install it in `~/simbody` instead, set `CMAKE_INSTALL_PREFIX`:
 
-            $ cmake ~/simbody-source --preset=default -DCMAKE_INSTALL_PREFIX=~/simbody
+            $ cmake --preset=default -DCMAKE_INSTALL_PREFIX="$HOME/simbody"
 
     * Do you want the libraries to be optimized for speed, or to contain debugger symbols? You can change this via the `CMAKE_BUILD_TYPE` variable. There are 4 options:
         - **Debug**: debugger symbols; no optimizations (more than 10x slower). Library and visualizer names end with `_d`.
@@ -346,26 +349,26 @@ There are two ways to get the source code.
 
         You can combine all these options. Here's another example:
 
-            $ cmake ~/simbody-source --preset=default -DCMAKE_INSTALL_PREFIX=~/simbody -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_VISUALIZER=off
+            $ cmake --preset=default -DCMAKE_INSTALL_PREFIX="$HOME/simbody" -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_VISUALIZER=off
 
 #### Build and install
 
 1. Build the API documentation. This is optional, and you can only do this if
    you have Doxygen. You will get warnings if your doxygen installation is a version older than Doxygen 1.8.8.
 
-        $ cmake --build --preset=default doxygen
+        $ cmake --build --preset=default --target doxygen
 
 2. Compile. Use the `-jn` flag to build using `n` processor cores. For example:
 
         $ cmake --build --preset=default -j8
 
-3. (Optional, only if tests were built) Run the tests (from the build directory):
+3. (Optional, only if tests were built) Run the tests:
 
-        $ ctest -j8
+        $ ctest --preset default -j8
 
-4. Install. If you chose `CMAKE_INSTALL_PREFIX` to be a location which requires sudo access to write to (like `/usr/local/`), prepend this command with a `sudo `. (Replace `${build-directory}` in the command with the path to the build directory you have configured, either by the preset or a custom location.)
+4. Install from the `default` preset's build directory. If you configured a different build directory, substitute its path for `out/build/default`. If your install prefix requires administrator privileges, prepend `sudo` to the command.
 
-        $ cmake --install ${build-directory} -j8
+        $ cmake --install out/build/default
 
 Just so you know, you can also uninstall (delete all files that CMake placed into `CMAKE_INSTALL_PREFIX`) if you're in the build directory.
 
