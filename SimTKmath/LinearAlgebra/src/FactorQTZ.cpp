@@ -226,7 +226,13 @@ void FactorQTZRep<T>::doSolve(Matrix_<T>& b, Matrix_<T>& x) const {
     typename CNT<T>::TReal rhsScaleF; // scale factor applied to right hand side
     bool scaleRHS = false; // true if right hand side should be scaled
 
-    if (rank == 0) return;
+    // If the matrix is zero its minimum-norm least squares solution is x = 0.
+    // The caller has already sized x (nCol x nrhs), but its contents may be
+    // uninitialized or stale, so don't just return.
+    if (rank == 0) {
+        x.setToZero();
+        return;
+    }
 
     // Ask the experts for their optimal workspace sizes. The size parameters
     // here must match the calls below.

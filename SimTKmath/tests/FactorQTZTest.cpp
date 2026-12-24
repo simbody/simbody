@@ -63,6 +63,8 @@ estimated rank = 4
 #include <cstdio>
 #include <cassert>
 #include <iostream>
+#include <complex>
+#include <utility>
 
 #define ASSERT(cond) {SimTK_ASSERT_ALWAYS(cond, "Assertion failed");}
 
@@ -81,6 +83,57 @@ Real A[30] = { -0.09,   0.14,  -0.46,    0.68,   1.29,
 
 Real B[6] =  { 7.4, 4.2, -8.3, 1.8, 8.6, 2.1 };
 Real X[5] =  { 0.6344, 0.9699, -1.4402, 3.3678,  3.3992 };
+
+// Solve a rank-0 (all zero) m x n matrix and check that solve() returns the
+// minimum-norm least squares solution x = 0, with the right dimensions, for
+// both Vector and Matrix right hand sides. Outputs are tried both
+// default-constructed and pre-filled with nonzeros (and sized correctly, so
+// solve() won't reallocate them) to catch uninitialized or stale results.
+template <class T>
+void testRankZeroSolve(int m, int n) {
+    Matrix_<T> a(m, n);
+    a.setToZero();
+    FactorQTZ qtz(a);
+    ASSERT(qtz.getRank() == 0);
+
+    const T junk = T(7);
+    Vector_<T> b(m);
+    for (int i = 0; i < m; ++i) b[i] = T(i + 1); // nonzero rhs
+
+    Vector_<T> x; // default constructed
+    qtz.solve(b, x);
+    ASSERT(x.size() == n);
+    for (int i = 0; i < n; ++i) ASSERT(x[i] == T(0));
+
+    Vector_<T> xp(n);
+    xp.setTo(junk); // pre-filled, already the right size
+    qtz.solve(b, xp);
+    ASSERT(xp.size() == n);
+    for (int i = 0; i < n; ++i) ASSERT(xp[i] == T(0));
+
+    Matrix_<T> bm(m, 3);
+    for (int j = 0; j < 3; ++j)
+        for (int i = 0; i < m; ++i) bm(i, j) = T(i + j + 1);
+
+    Matrix_<T> xm; // default constructed
+    qtz.solve(bm, xm);
+    ASSERT(xm.nrow() == n && xm.ncol() == 3);
+    for (int j = 0; j < 3; ++j)
+        for (int i = 0; i < n; ++i) ASSERT(xm(i, j) == T(0));
+
+    Matrix_<T> xmp(n, 3);
+    xmp.setTo(junk); // pre-filled, already the right size
+    qtz.solve(bm, xmp);
+    ASSERT(xmp.nrow() == n && xmp.ncol() == 3);
+    for (int j = 0; j < 3; ++j)
+        for (int i = 0; i < n; ++i) ASSERT(xmp(i, j) == T(0));
+
+    // inverse() of a zero matrix goes through the same solve path.
+    Matrix_<T> inv;
+    qtz.inverse(inv);
+    for (int j = 0; j < inv.ncol(); ++j)
+        for (int i = 0; i < inv.nrow(); ++i) ASSERT(inv(i, j) == T(0));
+}
 
 int main () {
     try { 
@@ -196,6 +249,13 @@ int main () {
         zqtz.solve( bz, xz );
         cout << " solve with mat all zeros : " << endl;
         for(int i=0;i<xz.size();i++) printf("%f ", xz(i) );  printf("\n");
+
+        // Rank-0 solves must return x = 0 (square, tall, and wide matrices).
+        for (auto dims : {std::pair<int,int>(2,2), {4,2}, {2,4}, {1,1}}) {
+            testRankZeroSolve<double>(dims.first, dims.second);
+            testRankZeroSolve<float>(dims.first, dims.second);
+            testRankZeroSolve<std::complex<double> >(dims.first, dims.second);
+        }
         try {
             Matrix_<double> z0;
             FactorQTZ z0qtz(z0);

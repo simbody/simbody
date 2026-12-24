@@ -33,6 +33,10 @@ PRs and issues that were included in a particular release.
 * Fixed a `CableSpan` whose straight line passes through an obstacle along the
   surface normal at the contact point hint being reported as a converged,
   perfectly smooth path. (PR #905)
+* Fixed `FactorQTZ::solve()` (and `inverse()`) returning uninitialized or stale
+  values, which are NaN in Debug builds, instead of the zero solution when the
+  factored matrix has rank 0. This caused `TestCableSpan` to fail in Debug
+  builds.
 
 3.9 (November 2026)
 -------------------
